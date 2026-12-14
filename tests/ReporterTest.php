@@ -1502,6 +1502,16 @@ final class ReporterTest extends TestCase
     }
 
     #[Test]
+    public function ログの置き場の案内を設定すると_RequestIDの次の行に書く(): void
+    {
+        config(['rich-chatwork.log_hint' => 'storage/logs/laravel-{日付}.log を Request ID で grep（14 日で消える）']);
+
+        $body = $this->reporter()->body(new RuntimeException('probe'));
+
+        $this->assertStringContainsString("Request ID: req-1（中身はログをこの番号で引く）\nログ: storage/logs/laravel-{日付}.log を Request ID で grep（14 日で消える）\n", $body);
+    }
+
+    #[Test]
     public function 知らせの件名も伏せる(): void
     {
         $this->reporter()->notice('取り込みの失敗 probe@example.test', ['3 件が失敗'], 'title-redact');

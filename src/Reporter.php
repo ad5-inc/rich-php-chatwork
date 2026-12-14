@@ -650,7 +650,10 @@ final class Reporter
             $lines[] = 'リクエスト: ' . Text::field($request, false, $redactor->request(...), self::REQUEST_WIDTH);
         }
 
-        return [...$lines, ...$this->idLines($job)];
+        // ログの置き場の案内（任意の log_hint。使う側が書く決まった文）。値ではないので伏せない
+        $hint = Settings::string($this->config, 'log_hint');
+
+        return [...$lines, ...$this->idLines($job), ...($hint === '' ? [] : [Text::field("ログ: {$hint}", false, null, self::LINE_WIDTH)])];
     }
 
     /**
