@@ -1454,6 +1454,46 @@ final class ReporterTest extends TestCase
         $this->assertStringNotContainsString('> ', $body);
     }
 
+    #[Test]
+    public function 原因の行に原因の要約と組み立てた文言を添え_主に要約が無ければ件名を原因の要約で埋める(): void
+    {
+        $google = new \Google\Service\Exception('{"error":{"message":"probe-person"}}', 404, null, [['reason' => 'notFound']]);
+        $e = new RuntimeException('同期に失敗', 0, $google);
+        $summary = \Ad5\RichPhpChatwork\Details::of($google)->summary ?? $this->fail('要約が無い');
+
+        $this->reporter()->report($e);
+
+        $body = $this->transport->sent[0]['body'] ?? '';
+        $this->assertStringContainsString("RuntimeException: 原因 {$summary}[/title]", $body);
+        $this->assertMatchesRegularExpression('/(?:^|\])原因: Google\\\\Service\\\\Exception（[^）]+）・' . preg_quote($summary, '/') . '$/mu', $body);
+        $this->assertStringContainsString("\n原因の文言: HTTP 404（Google の API。応答の本文はログ）\n", $body);
+    }
+
+    #[Test]
+    public function 原因の組み立てた文言が主の文言に入っていれば_原因の文言の行を重ねない(): void
+    {
+        $body = '{"error":{"code":404,"message":"Resource Not Found: userKey probe-person"}}';
+        $google = new \Google\Service\Exception($body, 404, null, [['reason' => 'notFound']]);
+
+        $this->reporter()->report(new RuntimeException('同期に失敗: ' . $body, 0, $google));
+
+        // 前後のコードの枠（この試験の行が出る）は外して見る
+        $sent = preg_replace('/\[code\] {1,2}\d+ \|.*?\[\/code\]/su', '', $this->transport->sent[0]['body'] ?? '') ?? '';
+        $this->assertStringContainsString('原因: Google', $sent);
+        $this->assertStringNotContainsString('原因の文言:', $sent);
+    }
+
+    #[Test]
+    public function 主に要約があれば_件名は主の要約のまま(): void
+    {
+        $google = new \Google\Service\Exception('{}', 404, null, [['reason' => 'notFound']]);
+        $pdo = new \PDOException('SQLSTATE[HY000] [2006] MySQL server has gone away', 0, $google);
+
+        $this->reporter()->report(new \Illuminate\Database\QueryException('mysql', 'select 1', [], $pdo));
+
+        $this->assertStringContainsString('QueryException: 接続が切れた', $this->transport->sent[0]['body'] ?? '');
+    }
+
     private function scheduleFailure(string $command): \Exception
     {
         return new \Exception("Scheduled command ['/usr/bin/php' 'artisan' {$command} --token probe-secret] failed with exit code [1].");

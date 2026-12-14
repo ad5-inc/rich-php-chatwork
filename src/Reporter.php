@@ -328,8 +328,8 @@ final class Reporter
             if ($e === null) {
                 $head = Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ' . $noticeTitle, false, null, self::TITLE_WIDTH);
             } else {
-                $main = Chain::of($e, $this->wrappers())->main;
-                $head = $this->title(new Names($this->source)->short($main::class), Details::of($main)->summary);
+                $chain = Chain::of($e, $this->wrappers());
+                $head = $this->title(new Names($this->source)->short($chain->main::class), self::summary($chain));
             }
         } catch (Throwable) {
             $head = $e === null ? '知らせ' : Text::escape(new Names($this->source)->short($e::class), false);
@@ -441,7 +441,13 @@ final class Reporter
             $body->text(Text::field('包んだもの: ' . $wrapped . ($view === null ? '' : "（ビュー {$view}）"), false, null, self::LINE_WIDTH));
         }
         foreach ($chain->causes as $cause) {
-            $body->text(Text::field('原因: ' . $names->class($cause::class) . '（' . $this->source->relative($cause->getFile()) . ':' . $cause->getLine() . '）', false, null, self::LINE_WIDTH));
+            // 原因の要約は決まった値だけ（HTTP の状態・Google の reason・SQLSTATE など）。原因の文言そのものは出さない
+            $causeSummary = Details::of($cause)->summary;
+            $body->text(Text::field('原因: ' . $names->class($cause::class) . '（' . $this->source->relative($cause->getFile()) . ':' . $cause->getLine() . '）' . ($causeSummary === null ? '' : "・{$causeSummary}"), false, null, self::LINE_WIDTH));
+            $known = KnownMessage::of($cause);
+            if ($known !== null && $known !== KnownMessage::FAILED && ($message === null || ! str_contains($message, Text::escape($known, true)))) {
+                $body->text(Text::field("原因の文言: {$known}", false, null, self::LINE_WIDTH));
+            }
         }
 
         $body->text(Text::field('アプリの行: ' . $appLine->text, false, null, self::LINE_WIDTH));
@@ -471,7 +477,7 @@ final class Reporter
         // 版は目立たせないよう一番下に置く。長さで塊を落としても残す
         $body->text($this->version->line());
 
-        $title = $this->title($names->short($main::class), $kind->summary);
+        $title = $this->title($names->short($main::class), self::summary($chain));
         $text = $body->render($title);
 
         // 文字列の途中では切らず、塊で落とす（呼び出しの並び → 前後のコード → SQL の形）
@@ -786,6 +792,22 @@ final class Reporter
         }
 
         return $body;
+    }
+
+    /**
+     * 件名の要約。主に見る例外に無ければ、要約のある最初の原因の物（「原因 」を付ける）
+     */
+    private static function summary(Chain $chain): ?string
+    {
+        $summary = Details::of($chain->main)->summary;
+        foreach ($summary === null ? $chain->causes : [] as $cause) {
+            $causeSummary = Details::of($cause)->summary;
+            if ($causeSummary !== null) {
+                return "原因 {$causeSummary}";
+            }
+        }
+
+        return $summary;
     }
 
     private function title(string $class, ?string $summary): string
