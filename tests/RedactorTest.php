@@ -235,6 +235,27 @@ final class RedactorTest extends PlainTestCase
     /**
      * @return iterable<string, array{string, string}>
      */
+    public static function responseBodies(): iterable
+    {
+        yield 'Laravel の Http を写した' => ["同期に失敗: HTTP request returned status code 400:\n{\"message\":\"Invalid name: probe-person\"}", '同期に失敗: HTTP request returned status code 400: （応答の本文は伏せた）'];
+        yield 'Guzzle を写した' => ["Client error: `POST https://api.example.test/v1/customers` resulted in a `422 Unprocessable Entity` response:\n{\"error\":\"customer probe-person already exists\",\"address\":\"probe-address\"}", 'resulted in a `422 Unprocessable Entity` response: （応答の本文は伏せた）'];
+        yield '本文が同じ行' => ['HTTP request returned status code 500: probe-person probe-address', 'HTTP request returned status code 500: （応答の本文は伏せた）'];
+    }
+
+    #[Test]
+    #[DataProvider('responseBodies')]
+    public function 写されたHTTPの応答の本文は_後ろを全部伏せる(string $message, string $expected): void
+    {
+        $text = $this->redactor()->message($message) ?? '';
+
+        $this->assertStringContainsString($expected, $text);
+        $this->assertStringNotContainsString('probe-person', $text);
+        $this->assertStringNotContainsString('probe-address', $text);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
     public static function copiedQueryMessages(): iterable
     {
         $head = "SQLSTATE[42S22]: Column not found: 1054 Unknown column 'nme' in 'where clause'";

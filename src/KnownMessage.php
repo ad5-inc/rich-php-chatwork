@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ad5\RichPhpChatwork;
 
+use Google\Service\Exception as GoogleServiceException;
+use GuzzleHttp\Exception\BadResponseException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -42,6 +44,9 @@ final class KnownMessage
                 $e instanceof QueryException => self::query($e, $sqlBelow),
                 $e instanceof RequestException => self::request($e),
                 $e instanceof ConnectionException => self::connection($e),
+                // google/apiclient と guzzle は入っていない環境もある（instanceof は無いクラスでも false になる）
+                $e instanceof GoogleServiceException => self::google($e),
+                $e instanceof BadResponseException => self::badResponse($e),
                 default => ProcessFailure::of($e)?->message,
             };
         } catch (Throwable) {
@@ -103,6 +108,33 @@ final class KnownMessage
         }
 
         return "HTTP {$status} {$method} {$origin}" . UrlPath::redact($uri->getPath());
+    }
+
+    /**
+     * Google の API の失敗。文言は応答の本文（JSON）なので出さない。URL は例外に無い。reason は種類の行に出る
+     */
+    private static function google(GoogleServiceException $e): string
+    {
+        $status = $e->getCode();
+
+        return ($status > 0 ? "HTTP {$status}" : 'HTTP') . '（Google の API。応答の本文はログ）';
+    }
+
+    /**
+     * Laravel の Http を通さない素の Guzzle の 4xx・5xx。文言は応答の本文を含むので、状態・メソッド・ホスト・伏せたパスだけにする
+     */
+    private static function badResponse(BadResponseException $e): string
+    {
+        $status = $e->getResponse()->getStatusCode();
+        $request = $e->getRequest();
+        $method = $request->getMethod();
+        $origin = self::origin($request->getUri());
+
+        if ($origin === null || preg_match('/\A[A-Z]{1,10}\z/', $method) !== 1) {
+            return "HTTP {$status}";
+        }
+
+        return "HTTP {$status} {$method} {$origin}" . UrlPath::redact($request->getUri()->getPath());
     }
 
     private static function connection(ConnectionException $e): string

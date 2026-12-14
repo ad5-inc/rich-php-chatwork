@@ -392,7 +392,7 @@ final class Reporter
 
         $shape = $main instanceof QueryException ? SqlShape::of($main) : null;
         $assembled = KnownMessage::of($main, $shape !== null);
-        $message = $this->message($main, $assembled, $redactor);
+        $message = $this->message($main, $assembled, $redactor, $chain->causes);
         if ($message !== null) {
             $body->code($message, 'message');
         }
@@ -468,7 +468,10 @@ final class Reporter
      * 例外の文言。形の分かる例外は組み立て直した物、それ以外は元の文言を伏せた物を、どんな文言でも省かずに出す。
      * 何の例外かを知らせだけで分かるようにするため（README「ゴール」の 2）。長さだけ message_max_length で切る
      */
-    private function message(Throwable $main, ?string $assembled, Redactor $redactor): ?string
+    /**
+     * @param list<Throwable> $causes
+     */
+    private function message(Throwable $main, ?string $assembled, Redactor $redactor, array $causes = []): ?string
     {
         $width = Settings::positive($this->config, 'message_max_length', 500);
 
@@ -482,7 +485,60 @@ final class Reporter
             return null;
         }
 
-        return Text::field($message, true, fn (string $text): ?string => $redactor->message($this->source->relativeIn($text)), $width);
+        return Text::field($message, true, fn (string $text): ?string => $this->redactWithCauses($text, $causes, $redactor), $width);
+    }
+
+    /** 主の文言に写された原因の文言を探すときの、最も短い長さ（短い文言は別の語に当たるので探さない） */
+    private const COPIED_MIN = 10;
+
+    /** 原因の文言が途中で切られて写されたときに探す、頭の長さ */
+    private const COPIED_HEAD = 40;
+
+    /**
+     * 主の文言を伏せる。形の分かる原因（HTTP・Google・DB など）の文言がそのまま写されていたら、そこを原因の組み立てた文言に置き換える。
+     * アプリが「同期に失敗: {$e->getMessage()}」と詰めると、応答の本文（JSON）が主の文言に入るため。
+     * 全文が無くても頭の COPIED_HEAD 文字があれば、そこから後ろを置き換える（アプリが途中で切って写した物）
+     *
+     * @param list<Throwable> $causes
+     */
+    private function redactWithCauses(string $text, array $causes, Redactor $redactor): ?string
+    {
+        // 前後の空白は伏せる処理で落ちうるので、外して戻す（「同期に失敗: 」の後ろの空白を残す）
+        $redact = function (string $part) use ($redactor): ?string {
+            $core = trim($part);
+            if ($core === '') {
+                return $part;
+            }
+            $redacted = $redactor->message($this->source->relativeIn($core));
+            $start = strspn($part, " \n");
+
+            return $redacted === null ? null : substr($part, 0, $start) . $redacted . substr($part, $start + strlen($core));
+        };
+
+        foreach ($causes as $cause) {
+            $known = KnownMessage::of($cause);
+            $copied = Text::scrub(rtrim($cause->getMessage()), true);
+            if ($known === null || $known === KnownMessage::FAILED || $copied === null || mb_strlen($copied) < self::COPIED_MIN) {
+                continue;
+            }
+
+            $position = mb_strpos($text, $copied);
+            $length = mb_strlen($copied);
+            if ($position === false && mb_strlen($copied) > self::COPIED_HEAD) {
+                $position = mb_strpos($text, mb_substr($copied, 0, self::COPIED_HEAD));
+                $length = $position === false ? 0 : mb_strlen($text) - $position;
+            }
+            if ($position === false) {
+                continue;
+            }
+
+            $before = $redact(mb_substr($text, 0, $position));
+            $after = $redact(mb_substr($text, $position + $length));
+
+            return $before === null || $after === null ? null : $before . $known . $after;
+        }
+
+        return $redact($text);
     }
 
     /**

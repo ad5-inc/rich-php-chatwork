@@ -1381,6 +1381,36 @@ final class ReporterTest extends TestCase
         return new \Illuminate\Database\QueryException('mysql', 'select * from `users`', [], $pdo, ['driver' => 'mysql']);
     }
 
+    #[Test]
+    public function 主の文言に原因の応答が写されていたら_原因の組み立てた文言に置き換える(): void
+    {
+        $body = '{"error":{"code":404,"message":"Resource Not Found: userKey probe-person"}}';
+        $google = new \Google\Service\Exception($body, 404, null, [['reason' => 'notFound']]);
+        $e = new RuntimeException('同期に失敗: ' . $body, 0, $google);
+
+        $this->reporter()->report($e);
+
+        // 前後のコードの枠にはこの試験の行（偽の値を含む）が出るので、文言の枠だけを見る
+        $sent = preg_match('/\[code\](.*?)\[\/code\]/su', $this->transport->sent[0]['body'] ?? '', $match) === 1 ? $match[1] : '';
+        $this->assertStringContainsString('同期に失敗: HTTP 404（Google の API。応答の本文はログ）', $sent);
+        $this->assertStringNotContainsString('probe-person', $sent);
+    }
+
+    #[Test]
+    public function 原因の文言の頭だけが写されていても_そこから後ろを置き換える(): void
+    {
+        $body = '{"error":{"code":403,"message":"The caller does not have permission probe-person and more text here"}}';
+        $google = new \Google\Service\Exception($body, 403, null, [['reason' => 'forbidden']]);
+        $e = new RuntimeException('同期に失敗: ' . mb_substr($body, 0, 60) . '...', 0, $google);
+
+        $this->reporter()->report($e);
+
+        // 前後のコードの枠にはこの試験の行（偽の値を含む）が出るので、文言の枠だけを見る
+        $sent = preg_match('/\[code\](.*?)\[\/code\]/su', $this->transport->sent[0]['body'] ?? '', $match) === 1 ? $match[1] : '';
+        $this->assertStringContainsString('同期に失敗: HTTP 403（Google の API。応答の本文はログ）', $sent);
+        $this->assertStringNotContainsString('probe-person', $sent);
+    }
+
     private function failWithMessage(string $message): RuntimeException
     {
         return new RuntimeException($message);

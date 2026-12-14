@@ -270,6 +270,28 @@ final class KnownMessageTest extends PlainTestCase
     }
 
     #[Test]
+    public function GoogleのAPIの失敗は_状態だけを出し応答の本文を出さない(): void
+    {
+        $e = new \Google\Service\Exception('{"error":{"code":404,"message":"Resource Not Found: userKey ' . self::VALUES[4] . '"}}', 404, null, [['reason' => 'notFound']]);
+
+        $this->assertSame('HTTP 404（Google の API。応答の本文はログ）', KnownMessage::of($e));
+    }
+
+    #[Test]
+    public function 素のGuzzleの応答の失敗は_状態とメソッドとホストを出し応答の本文を出さない(): void
+    {
+        $request = new Psr7Request('POST', 'https://api.example.test/v1/customers?api_key=' . self::VALUES[4]);
+        $response = new Psr7Response(422, [], '{"error":"' . self::VALUES[5] . '"}');
+        $e = \GuzzleHttp\Exception\RequestException::create($request, $response);
+
+        $message = KnownMessage::of($e) ?? '';
+
+        $this->assertInstanceOf(\GuzzleHttp\Exception\BadResponseException::class, $e);
+        $this->assertStringStartsWith('HTTP 422 POST https://api.example.test', $message);
+        $this->assertNoValues($message);
+    }
+
+    #[Test]
     public function ほかの例外は組み立てない(): void
     {
         $this->assertNull(KnownMessage::of(new RuntimeException('probe')));

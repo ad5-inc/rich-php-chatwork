@@ -20,6 +20,14 @@ final class Redactor
      * 文言は残してコマンドラインだけを伏せる。文言の形だけに絞り（The command "x" does not exist. などの artisan の文言は伏せない）、
      * 大文字小文字は区別しない。引用符の中は行の終わりまで最長で取る（Process::fromShellCommandline のコマンドラインは " を含みうる）
      */
+    /**
+     * 写された HTTP の失敗の、応答の本文。Laravel の Http（HTTP request returned status code N:）と
+     * Guzzle（resulted in a `…` response:）の文言は、その後ろが相手の応答の本文なので、形を問わず後ろを全部伏せる
+     */
+    private const HTTP_BODY = '/(HTTP request returned status code \d{3}:|resulted in a `[^`\n]{0,100}` response:).*\z/su';
+
+    public const BODY_MARK = '（応答の本文は伏せた）';
+
     private const PROCESS_COMMAND = '/(\bThe (?:command|process) ")[^\n]*(" (?:failed\.|exceeded the (?:idle )?timeout))/i';
 
     private const JAPANESE_KEY_WORDS = 'パスワード|暗証番号|トークン|確認番号|確認コード|認証コード|ワンタイム';
@@ -80,6 +88,7 @@ final class Redactor
         $text = $text === null ? null : $this->copiedQuery(self::normalize(strtr($text, self::KEEP_FULLWIDTH)));
         // 写したコマンドラインは、全角を揃えた後に当てる（伏せた印の全角の括弧を揃えないため）
         $text = $text === null ? null : Text::replace(self::PROCESS_COMMAND, '$1' . self::MARK . '$2', $text);
+        $text = $text === null ? null : Text::replace(self::HTTP_BODY, '$1 ' . self::BODY_MARK, $text);
         foreach ([...$this->shapes(true), ...self::personal(), ...self::KEY_SHAPES, self::authorization(), self::japaneseKey()] as [$pattern, $replacement]) {
             $text = $text === null ? null : Text::replace($pattern, $replacement, $text);
         }
