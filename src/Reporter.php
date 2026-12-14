@@ -207,6 +207,16 @@ final class Reporter
     }
 
     /**
+     * 本文の最後の行。release を設定していれば「アプリ {release} ／ rich-php-chatwork {版}」。形（英数字と . _ + -、40 文字まで）が合わなければ添えない
+     */
+    private function versionLine(): string
+    {
+        $release = Settings::string($this->config, 'release');
+
+        return preg_match('/\A[A-Za-z0-9._+\-]{1,40}\z/', $release) === 1 ? "アプリ {$release} ／ " . $this->version->line() : $this->version->line();
+    }
+
+    /**
      * 送る処理の例外が、接続した後の時間切れ（届いている事がある）か。このクラスが無い版の Guzzle（時間切れを ConnectException だけで投げる物）では当たらず、印を消して送り直す（二重に届きうる。README に書いた）
      */
     private static function mayHaveArrived(Throwable $sendError): bool
@@ -346,7 +356,9 @@ final class Reporter
     {
         try {
             if ($e === null) {
-                $head = Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ' . $noticeTitle, false, null, self::TITLE_WIDTH);
+                $redactor = new Redactor(Settings::strings($this->config, 'message_redact_patterns', []));
+                $head = Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ', false, null, self::TITLE_WIDTH) . Text::field($noticeTitle, false, $redactor->message(...), self::TITLE_WIDTH);
+                $head = Text::cut($head, self::TITLE_WIDTH);
             } else {
                 $chain = Chain::of($e, $this->wrappers());
                 $head = $this->title(new Names($this->source)->short($chain->main::class), self::summary($chain));
@@ -375,7 +387,7 @@ final class Reporter
             $ids = [];
         }
 
-        return implode("\n", [...$ids, ...array_values(array_filter($extra, is_string(...))), $this->version->line()]);
+        return implode("\n", [...$ids, ...array_values(array_filter($extra, is_string(...))), $this->versionLine()]);
     }
 
     /**
@@ -495,7 +507,7 @@ final class Reporter
             $body->hr('trace')->code(Text::escape($trace, true), 'trace');
         }
         // 版は目立たせないよう一番下に置く。長さで塊を落としても残す
-        $body->text($this->version->line());
+        $body->text($this->versionLine());
 
         $title = $this->title($names->short($main::class), self::summary($chain));
         $text = $body->render($title);
@@ -753,7 +765,7 @@ final class Reporter
     private function composeNotice(string $title, array $lines, ?string $code, array $extra): string
     {
         $redactor = new Redactor(Settings::strings($this->config, 'message_redact_patterns', []));
-        $heading = Text::cut(Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ', false, null, self::TITLE_WIDTH) . Text::field($title, false, null, self::TITLE_WIDTH), self::TITLE_WIDTH);
+        $heading = Text::cut(Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ', false, null, self::TITLE_WIDTH) . Text::field($title, false, $redactor->message(...), self::TITLE_WIDTH), self::TITLE_WIDTH);
         // 地の文の行も枠も、使う側が書いた物なので省かず、伏せるだけにする
         $rows = array_map(static fn (string $line): string => Text::field($line, false, $redactor->message(...), self::LINE_WIDTH), $lines);
         $codeLines = $code === null ? null : array_map(
@@ -770,7 +782,7 @@ final class Reporter
                 ...($keepCode < count($codeLines) ? ['（以下 ' . (count($codeLines) - $keepCode) . ' 行は省いた）'] : []),
             ]);
             $omitted = $keepRows < count($rows) ? '（以下 ' . (count($rows) - $keepRows) . ' 行は省いた）' : null;
-            $text = self::noticeBody(array_slice($rows, 0, $keepRows), $omitted, $block, [...$extra, $this->version->line()])->render($heading);
+            $text = self::noticeBody(array_slice($rows, 0, $keepRows), $omitted, $block, [...$extra, $this->versionLine()])->render($heading);
 
             $over = mb_strlen($text) - Body::MAX_LENGTH;
             if ($over <= 0) {

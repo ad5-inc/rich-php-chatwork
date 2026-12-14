@@ -244,7 +244,7 @@ final class ExamplesTest extends TestCase
             '接続の失敗' => [
                 $this->connectionFailure('SQLSTATE[HY000] [2002] Connection refused', 'select * from `sessions` where `id` = ? limit 1'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 接続できない・SQLSTATE HY000[/title][code]SQLSTATE［HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: DB につながらない
+                    [info][title]example-app（production）QueryException: 接続できない・SQLSTATE HY000[/title][code]SQLSTATE[HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: DB につながらない
                     SQL の形（値は ?）:
                     [code]select * from `sessions` where `id` = ? limit ?[/code]アプリの行: …
                     TEXT,
@@ -252,7 +252,7 @@ final class ExamplesTest extends TestCase
             'whereIntegerInRaw の大きな並び' => [
                 $this->queryFailure('HY000', 3024, 'General error', 'Query execution was interrupted, maximum statement execution time exceeded', 'select * from `employees` where `employees`.`id` in (' . implode(', ', range(1, 1200)) . ') and `employees`.`deleted_at` is null'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 問い合わせの時間切れ・SQLSTATE HY000[/title][code]SQLSTATE［HY000]: General error: 3024 Query execution was interrupted, maximum statement execution time exceeded (Connection: mysql, SQL: 下の枠)[/code]説明: 問い合わせが実行時間の上限を超えた
+                    [info][title]example-app（production）QueryException: 問い合わせの時間切れ・SQLSTATE HY000[/title][code]SQLSTATE[HY000]: General error: 3024 Query execution was interrupted, maximum statement execution time exceeded (Connection: mysql, SQL: 下の枠)[/code]説明: 問い合わせが実行時間の上限を超えた
                     SQL の形（値は ?）:
                     [code]select * from `employees` where `employees`.`id` in (? ×1200) and `employees`.`deleted_at` is null[/code]アプリの行: …
                     TEXT,

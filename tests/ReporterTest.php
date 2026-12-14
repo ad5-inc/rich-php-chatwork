@@ -311,13 +311,15 @@ final class ReporterTest extends TestCase
     }
 
     #[Test]
-    public function 記法を逃がす_枠の外は全部_枠の中は始まりの形だけ(): void
+    public function 記法を逃がす_枠の外は全部_枠の中はChatworkのタグの始まりだけ(): void
     {
         Context::add('request', 'GET /[toall]');
 
         $body = $this->reporter()->body($this->failWithMessage("[toall] [To:1] [/info] [/code] ['key'] [\$i] [] [TOALL]"));
 
+        // タグでない [HY000]・[rpx] は残す（ログやエラーの文言で検索が当たるように）
         $this->assertStringContainsString("[code]［toall] ［To:1] ［/info] ［/code] ['key'] [\$i] [] ［TOALL][/code]", $body);
+        $this->assertSame('SQLSTATE[HY000] [rpx] ［Title] ［hr] ［piconname:1]', \Ad5\RichPhpChatwork\Text::escape('SQLSTATE[HY000] [rpx] [Title] [hr] [piconname:1]', true));
         $this->assertStringContainsString("リクエスト: GET /［toall］\n", $body);
         $this->assertSame(1, substr_count($body, '[/info]'));
     }
@@ -511,7 +513,7 @@ final class ReporterTest extends TestCase
         $transport = $this->app?->make(\Ad5\RichPhpChatwork\Transport::class);
         $this->assertInstanceOf(PhpChatworkTransport::class, $transport);
         $this->assertSame(180.0, new \ReflectionProperty($transport, 'timeout')->getValue($transport));
-        $this->assertSame(require dirname(__DIR__) . '/config/rich-chatwork.php', ['access_token' => null, 'room_id' => null, 'notice_room_id' => null, 'app_name' => null]);
+        $this->assertSame(require dirname(__DIR__) . '/config/rich-chatwork.php', ['access_token' => null, 'room_id' => null, 'notice_room_id' => null, 'app_name' => null, 'release' => null]);
     }
 
     #[Test]
@@ -1497,6 +1499,28 @@ final class ReporterTest extends TestCase
         $sent = preg_replace('/\[code\] {1,2}\d+ \|.*?\[\/code\]/su', '', $this->transport->sent[0]['body'] ?? '') ?? '';
         $this->assertStringContainsString('原因: Google', $sent);
         $this->assertStringNotContainsString('原因の文言:', $sent);
+    }
+
+    #[Test]
+    public function 知らせの件名も伏せる(): void
+    {
+        $this->reporter()->notice('取り込みの失敗 probe@example.test', ['3 件が失敗'], 'title-redact');
+
+        $body = $this->transport->sent[0]['body'] ?? '';
+        $this->assertStringContainsString('知らせ: 取り込みの失敗 （伏せた）[/title]', $body);
+        $this->assertStringNotContainsString('probe@example.test', $body);
+    }
+
+    #[Test]
+    public function アプリの版を設定すると_最後の行に添える_形の合わない値は出さない(): void
+    {
+        config(['rich-chatwork.release' => 'v2026.12.14-1']);
+        $this->assertStringEndsWith("アプリ v2026.12.14-1 ／ rich-php-chatwork 0.6.1[/info]", $this->reporter()->body(new RuntimeException('probe')));
+
+        config(['rich-chatwork.release' => 'probe value; rm']);
+        $body = $this->reporter()->body(new RuntimeException('probe'));
+        // 最後の枠の閉じの後ろだけを見る（前後のコードの枠にはこの試験の行が出る）
+        $this->assertSame('[/code]rich-php-chatwork 0.6.1[/info]', substr($body, (int) strrpos($body, '[/code]')));
     }
 
     #[Test]
