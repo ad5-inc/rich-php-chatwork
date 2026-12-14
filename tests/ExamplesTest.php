@@ -236,7 +236,7 @@ final class ExamplesTest extends TestCase
             '1452 の外部キー' => [
                 $this->queryFailure('23000', 1452, 'Integrity constraint violation', 'Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`evaluations`, CONSTRAINT `evaluations_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'insert into `evaluations` (`employee_id`, `period_id`, `score`) values (101, 7, 80), (102, 7, 75), (103, 7, 90)'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 参照先が無い・SQLSTATE 23000[/title][code]SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (（伏せた）) (Connection: mysql, SQL: 下の枠)[/code]説明: 外部キーの指す先の行が無い
+                    [info][title]example-app（production）QueryException: 参照先が無い・SQLSTATE 23000[/title][code]SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`{db}`.`evaluations`, CONSTRAINT `evaluations_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`)) (Connection: mysql, SQL: 下の枠)[/code]説明: 外部キーの指す先の行が無い
                     SQL の形（値は ?）:
                     [code]insert into `evaluations` (`employee_id`, `period_id`, `score`) values (?, ?, ?) ×3[/code]アプリの行: …
                     TEXT,
@@ -252,7 +252,7 @@ final class ExamplesTest extends TestCase
             'whereIntegerInRaw の大きな並び' => [
                 $this->queryFailure('HY000', 3024, 'General error', 'Query execution was interrupted, maximum statement execution time exceeded', 'select * from `employees` where `employees`.`id` in (' . implode(', ', range(1, 1200)) . ') and `employees`.`deleted_at` is null'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 問い合わせの時間切れ・SQLSTATE HY000[/title][code]SQLSTATE［HY000] ドライバー 3024（文言はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: 問い合わせが実行時間の上限を超えた
+                    [info][title]example-app（production）QueryException: 問い合わせの時間切れ・SQLSTATE HY000[/title][code]SQLSTATE［HY000]: General error: 3024 Query execution was interrupted, maximum statement execution time exceeded (Connection: mysql, SQL: 下の枠)[/code]説明: 問い合わせが実行時間の上限を超えた
                     SQL の形（値は ?）:
                     [code]select * from `employees` where `employees`.`id` in (? ×1200) and `employees`.`deleted_at` is null[/code]アプリの行: …
                     TEXT,

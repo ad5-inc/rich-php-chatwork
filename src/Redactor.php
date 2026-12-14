@@ -347,15 +347,10 @@ final class Redactor
         $start = strpos($text, '(Connection: ');
 
         if ($start === false) {
-            $failure = self::connectionFailure($text);
-            if ($failure !== null) {
-                return rtrim($failure);
-            }
-            if (preg_match('/SQLSTATE\[[0-9A-Z]{5}\](?: \[\d{1,5}\])?/', $text, $match, PREG_OFFSET_CAPTURE) === 1) {
-                return substr($text, 0, $match[0][1] + strlen($match[0][0])) . ' ' . self::MARK;
-            }
+            // アプリが詰め直した文言（Connection の部分が無い）でも、接続の失敗と許可リストの形は「(Connection: 」の前と同じに扱う
+            $head = $this->copiedHead($text);
 
-            return $this->driverValues($text);
+            return $head === null ? null : rtrim($head);
         }
 
         $head = substr($text, 0, $start);

@@ -248,6 +248,10 @@ final class RedactorTest extends PlainTestCase
         ];
         yield '末尾が切れて SQL の途中まで' => ["{$head} ({$details}, SQL: select * from t where a = 'x", "{$head} (Connection: mysql, SQL: （ログ）)"];
         yield '末尾が切れて Connection も無い' => ["SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'zz' for ke", 'SQLSTATE[23000] （伏せた）'];
+        // アプリが文言を詰め直した（Connection の部分が無い）形でも、許可リストの形なら残す（doesn't を does not にする変換の後も当てる）
+        yield 'Connection が無い許可リストの形' => ["SQLSTATE[HY000]: General error: 1364 Field 'name' does not have a default value", "SQLSTATE[HY000]: General error: 1364 Field 'name' does not have a default value"];
+        yield 'Connection が無いサブクエリ' => ['SQLSTATE[21000]: Cardinality violation: 1242 Subquery returns more than 1 row', 'SQLSTATE[21000]: Cardinality violation: 1242 Subquery returns more than 1 row'];
+        yield 'Connection が無い値入りの形' => ["SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'probe-value' for key 'employees.code'", "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '（伏せた）' for key 'employees.code'"];
         yield 'Connection の途中で切れた' => ["{$head} (Connection: mysql, Host: db.internal, Port: 33", "{$head} （伏せた）"];
         yield '写された 1045' => [
             "SQLSTATE[HY000] [1045] Access denied for user 'probe-user'@'10.0.0.1' (using password: YES) ({$details}, SQL: select 1)",

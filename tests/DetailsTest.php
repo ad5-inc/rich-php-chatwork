@@ -186,12 +186,34 @@ final class DetailsTest extends TestCase
     }
 
     #[Test]
-    public function 表に無いSQLSTATEには何も足さない(): void
+    public function 表に無いSQLSTATEには言葉を足さず_MySQLなら番号で引くよう説明する(): void
     {
         $e = $this->queryFailure('HY000', 1105, 'probe');
 
         $this->assertSame('SQLSTATE HY000', Details::of($e)->summary);
-        $this->assertNull(Details::of($e)->explanation);
+        $this->assertSame('表に無い番号。MySQL のエラー番号 1105 で引く', Details::of($e)->explanation);
+    }
+
+    #[Test]
+    public function MySQLの表に無い番号は_番号で引くよう説明する(): void
+    {
+        $pdo = new PDOException('SQLSTATE[HY000]: General error: 1105 probe');
+        $pdo->errorInfo = ['HY000', 1105, 'probe'];
+        $e = new QueryException('mysql', 'select 1', [], $pdo, ['driver' => 'mysql']);
+
+        $this->assertSame('SQLSTATE HY000', Details::of($e)->summary);
+        $this->assertSame('表に無い番号。MySQL のエラー番号 1105 で引く', Details::of($e)->explanation);
+    }
+
+    #[Test]
+    public function MySQLのサブクエリが複数行を返したら_言葉と説明を添える(): void
+    {
+        $pdo = new PDOException('SQLSTATE[21000]: Cardinality violation: 1242 Subquery returns more than 1 row');
+        $pdo->errorInfo = ['21000', 1242, 'Subquery returns more than 1 row'];
+        $e = new QueryException('mysql', 'select 1', [], $pdo, ['driver' => 'mysql']);
+
+        $this->assertSame('サブクエリが複数行・SQLSTATE 21000', Details::of($e)->summary);
+        $this->assertNotNull(Details::of($e)->explanation);
     }
 
     #[Test]

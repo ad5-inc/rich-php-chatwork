@@ -46,12 +46,22 @@ final class KnownMessageTest extends PlainTestCase
         yield '切り詰め' => ['22007', 1292, 'Invalid datetime format', "Truncated incorrect DOUBLE value: 'probe-value'", "Truncated incorrect DOUBLE value: '（伏せた）'"];
         yield '列が無い' => ['42S22', 1054, 'Column not found', "Unknown column 'nme' in 'where clause'", "Unknown column 'nme' in 'where clause'"];
         yield '構文' => ['42000', 1064, 'Syntax error or access violation', "You have an error in your SQL syntax; check the manual for the right syntax to use near '= 'probe-secret'' at line 1", "You have an error in your SQL syntax; check the manual for the right syntax to use near '（伏せた）' at line 1"];
-        yield '外部キー' => ['23000', 1452, 'Integrity constraint violation', 'Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'Cannot add or update a child row: a foreign key constraint fails (（伏せた）)'];
+        yield '外部キー（名前だけ）' => ['23000', 1452, 'Integrity constraint violation', 'Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'Cannot add or update a child row: a foreign key constraint fails (`{db}`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))'];
+        yield '外部キー（名前の外がある）' => ['23000', 1452, 'Integrity constraint violation', "Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`) probe-value')", 'Cannot add or update a child row: a foreign key constraint fails (（伏せた）)'];
         yield 'null' => ['23000', 1048, 'Integrity constraint violation', "Column 'name' cannot be null", "Column 'name' cannot be null"];
         yield '数値が範囲外' => ['22003', 1264, 'Numeric value out of range', "Out of range value for column 'score' at row 1", "Out of range value for column 'score' at row 1"];
         yield '既定値の無い列' => ['HY000', 1364, 'General error', "Field 'name' doesn't have a default value", "Field 'name' doesn't have a default value"];
         yield 'ロック待ちの時間切れ' => ['HY000', 1205, 'General error', 'Lock wait timeout exceeded; try restarting transaction', 'Lock wait timeout exceeded; try restarting transaction'];
         yield 'デッドロック' => ['40001', 1213, 'Serialization failure', 'Deadlock found when trying to get lock; try restarting transaction', 'Deadlock found when trying to get lock; try restarting transaction'];
+        yield 'サブクエリが複数行' => ['21000', 1242, 'Cardinality violation', 'Subquery returns more than 1 row', 'Subquery returns more than 1 row'];
+        yield '列の数の誤り' => ['21000', 1241, 'Cardinality violation', 'Operand should contain 1 column(s)', 'Operand should contain 1 column(s)'];
+        yield '表が無い（db の名前は {db}）' => ['42S02', 1146, 'Base table or view not found', "Table 'probe_db.employees' doesn't exist", "Table '{db}.employees' doesn't exist"];
+        yield '表が無い（does not）' => ['42S02', 1146, 'Base table or view not found', "Table 'probe_db.employees' does not exist", "Table '{db}.employees' does not exist"];
+        yield '既定値の無い列（does not）' => ['HY000', 1364, 'General error', "Field 'name' does not have a default value", "Field 'name' does not have a default value"];
+        yield '参照されている行（名前だけ）' => ['23000', 1451, 'Integrity constraint violation', 'Cannot delete or update a parent row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `scores_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'Cannot delete or update a parent row: a foreign key constraint fails (`{db}`.`scores`, CONSTRAINT `scores_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))'];
+        yield '参照されている行（ON DELETE）' => ['23000', 1451, 'Integrity constraint violation', 'Cannot delete or update a parent row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`) ON DELETE CASCADE)', 'Cannot delete or update a parent row: a foreign key constraint fails (`{db}`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`) ON DELETE CASCADE)'];
+        yield '問い合わせ中に切断' => ['HY000', 2013, 'General error', 'Lost connection to MySQL server during query', 'Lost connection to MySQL server during query'];
+        yield '問い合わせの時間切れ' => ['HY000', 3024, 'General error', 'Query execution was interrupted, maximum statement execution time exceeded', 'Query execution was interrupted, maximum statement execution time exceeded'];
     }
 
     #[Test]

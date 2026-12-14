@@ -253,15 +253,18 @@ final class Details
             return new Kind(null, $items);
         }
 
-        $term = Glossary::database($state, $driver, self::isMysql($e));
+        $mysql = self::isMysql($e);
+        $term = Glossary::database($state, $driver, $mysql);
         $short = $term['short'] ?? null;
+        // 表に無い MySQL の番号でも、引く手がかり（番号）を案内する（言葉は推測しない）
+        $explanation = $term['explanation'] ?? ($mysql && $driver !== null ? "表に無い番号。MySQL のエラー番号 {$driver} で引く" : null);
         if (self::isConnectionFailure($state, $driver)) {
             $words = KnownMessage::connectionWords($driver, $previous?->getMessage() ?? '');
             // 「名前が引けない」は表の「接続できない」（2002）より細かいので、そちらを取る
             $short = $words === KnownMessage::NAME_LOOKUP_WORDS ? $words : ($short ?? $words);
         }
 
-        return new Kind(self::join($short, $column === null ? null : "列 {$column}", "SQLSTATE {$state}"), $items, $term['explanation'] ?? null);
+        return new Kind(self::join($short, $column === null ? null : "列 {$column}", "SQLSTATE {$state}"), $items, $explanation);
     }
 
     private static function severity(ErrorException $e): Kind
