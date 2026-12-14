@@ -476,6 +476,22 @@ final class ReporterTest extends TestCase
     }
 
     #[Test]
+    public function 省略できる引数のルートのテンプレートを_問い合わせと読まない(): void
+    {
+        $this->runningOverHttp();
+        $request = \Illuminate\Http\Request::create('/files/a/b?token=probe-secret', 'GET');
+        $this->app?->instance('request', $request);
+        $route = new \Illuminate\Routing\Route('GET', 'files/{file?}/{any?}', static fn (): null => null);
+        $request->setRouteResolver(static fn (): \Illuminate\Routing\Route => $route);
+
+        $body = $this->reporter()->body(new RuntimeException('probe'));
+
+        // 前後のコードの枠にはこの試験の行が出るので、行の頭（か枠の閉じの直後）から見る
+        $this->assertMatchesRegularExpression('/(?:^|\])リクエスト: GET \/files\/\{file\?\}\/\{any\?\} ／ 利用者: 未ログイン$/mu', $body);
+        $this->assertStringNotContainsString('probe-secret', $body);
+    }
+
+    #[Test]
     public function 件名と利用者はアプリが決められる(): void
     {
         config(['rich-chatwork.title' => '{app}:']);

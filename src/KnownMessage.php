@@ -91,6 +91,12 @@ final class KnownMessage
         return match (true) {
             $driver === 1045 => '認証に失敗',
             $driver === 2002 && preg_match(self::NAME_LOOKUP, $driverMessage) === 1 => self::NAME_LOOKUP_WORDS,
+            // DB が止まっている・ポートの誤り
+            $driver === 2002 && stripos($driverMessage, 'Connection refused') !== false => '接続を断られた',
+            // 経路・混雑・DB の負荷
+            $driver === 2002 && preg_match('/timed out|Operation timed out/i', $driverMessage) === 1 => '接続の時間切れ',
+            // localhost のソケットの置き場の誤り・DB が止まっている
+            $driver === 2002 && stripos($driverMessage, 'No such file or directory') !== false => 'ソケットが無い',
             // 2006（MySQL server has gone away）はつながった後に切れた物
             $driver === 2006 => '接続が切れた',
             default => '接続できない',

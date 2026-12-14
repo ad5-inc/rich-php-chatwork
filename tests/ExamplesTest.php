@@ -244,7 +244,7 @@ final class ExamplesTest extends TestCase
             '接続の失敗' => [
                 $this->connectionFailure('SQLSTATE[HY000] [2002] Connection refused', 'select * from `sessions` where `id` = ? limit 1'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 接続できない・SQLSTATE HY000[/title][code]SQLSTATE［HY000] [2002] 接続できない（詳細はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: DB につながらない
+                    [info][title]example-app（production）QueryException: 接続できない・SQLSTATE HY000[/title][code]SQLSTATE［HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: DB につながらない
                     SQL の形（値は ?）:
                     [code]select * from `sessions` where `id` = ? limit ?[/code]アプリの行: …
                     TEXT,

@@ -610,7 +610,8 @@ final class Reporter
             $lines[] = 'コマンド: ' . Text::field($name, false, null, self::ID_WIDTH);
         } elseif (! $this->app->runningInConsole()) {
             $user = $this->user();
-            $lines[] = 'リクエスト: ' . Text::field($this->route(), false, $redactor->request(...), self::REQUEST_WIDTH)
+            // ルートのテンプレート（{file?} など）は値を含まないので伏せない（? を問い合わせと読んで後ろを伏せてしまう）
+            $lines[] = 'リクエスト: ' . Text::field($this->route(), false, null, self::REQUEST_WIDTH)
                 . ' ／ 利用者: ' . ($user === null ? '未ログイン' : Text::field($user, false, null, self::ID_WIDTH));
         } elseif (($request = $this->context('request')) !== null) {
             // ルートを持たない入口で、使う側が Context に明示した物

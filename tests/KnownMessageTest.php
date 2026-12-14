@@ -90,7 +90,10 @@ final class KnownMessageTest extends PlainTestCase
     {
         yield '認証' => ['mysql', "SQLSTATE[HY000] [1045] Access denied for user 'probe-user'@'10.0.0.1' (using password: YES)", 'SQLSTATE[HY000] [1045] 認証に失敗（詳細はログ） (Connection: mysql)'];
         yield '名前が引けない' => ['mysql', 'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo for db.internal failed: Name or service not known', 'SQLSTATE[HY000] [2002] 名前が引けない（詳細はログ） (Connection: mysql)'];
-        yield 'つながらない' => ['mysql', 'SQLSTATE[HY000] [2002] Connection refused', 'SQLSTATE[HY000] [2002] 接続できない（詳細はログ） (Connection: mysql)'];
+        yield '断られた' => ['mysql', 'SQLSTATE[HY000] [2002] Connection refused', 'SQLSTATE[HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql)'];
+        yield '時間切れ' => ['mysql', 'SQLSTATE[HY000] [2002] Connection timed out', 'SQLSTATE[HY000] [2002] 接続の時間切れ（詳細はログ） (Connection: mysql)'];
+        yield 'ソケットが無い' => ['mysql', 'SQLSTATE[HY000] [2002] No such file or directory', 'SQLSTATE[HY000] [2002] ソケットが無い（詳細はログ） (Connection: mysql)'];
+        yield 'つながらない' => ['mysql', 'SQLSTATE[HY000] [2002] probe-other', 'SQLSTATE[HY000] [2002] 接続できない（詳細はログ） (Connection: mysql)'];
         yield '切れた' => ['mysql', 'SQLSTATE[HY000] [2006] MySQL server has gone away', 'SQLSTATE[HY000] [2006] 接続が切れた（詳細はログ） (Connection: mysql)'];
         yield 'pgsql' => ['pgsql', 'SQLSTATE[08006] [7] connection to server at "db.internal" (10.0.0.1), port 5432 failed: FATAL:  password authentication failed for user "probe-user"', 'SQLSTATE[08006] [7] 接続できない（詳細はログ） (Connection: pgsql)'];
     }
@@ -129,7 +132,7 @@ final class KnownMessageTest extends PlainTestCase
 
         $this->assertSame("SQLSTATE[22001]: String data, right truncated: 1406 Data too long for column 'name' at row 1 (Connection: mysql, SQL: 下の枠)", KnownMessage::of($allowed, true));
         $this->assertSame('SQLSTATE[42000] ドライバー 1142（文言はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($other, true));
-        $this->assertSame('SQLSTATE[HY000] [2002] 接続できない（詳細はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($connection, true));
+        $this->assertSame('SQLSTATE[HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($connection, true));
         $this->assertSame('（文言はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($notPdo, true));
     }
 
