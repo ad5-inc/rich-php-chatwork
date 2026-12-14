@@ -29,6 +29,7 @@ PHPStan は level 10（`src`・`config`・`tests`）。両方が通ってから�
 | 番号に添える言葉 | `tests/GlossaryTest.php` |
 | SQL の形 | `tests/SqlShapeTest.php` |
 | 名前の整形 | `tests/NamesTest.php` |
+| アプリの行の選び方（`app_line_skip`） | `tests/SourceTest.php` |
 | 本文の例 | `tests/ExamplesTest.php`（作り物のアプリを一時ディレクトリに作る `FixtureApp`） |
 | 並び・長さ・間引き・上限・失敗したときの動き | `tests/ReporterTest.php` |
 | ジョブの入口（本物の Worker と SyncQueue） | `tests/JobEntranceTest.php` |

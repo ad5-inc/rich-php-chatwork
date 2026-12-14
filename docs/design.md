@@ -98,10 +98,10 @@ flowchart TD
 | ゴール | 主な仕組み | 場所 |
 | --- | --- | --- |
 | 1 黙殺しない | 最小の知らせ・送る直前の長さの守り・送信の失敗で印を消す・失敗をログへ・送り先が空の警告・`reportable()` の中を包む・予備の置き場 | `RichChatworkServiceProvider`・`Reporter`・`Throttle` |
-| 2 秘密を出さない | 組み立て直す（許可リスト）・値の書き出しを含む文言は省く・伏せる規則・接続先を出さない・SQL は値を `?` にした形だけ・引数の値を出さない・トークンと本文の引数に `#[\SensitiveParameter]` | `KnownMessage`・`DriverMessage`・`SqlShape`・`Redactor`・`Trace`・`Transport` |
-| 3 個人情報を出さない | 文言は既定で送らない・メール・電話番号・マイナンバー・口座番号を伏せる・利用者は内部 ID だけ | `Redactor`・`Reporter` |
+| 2 秘密を出さない | 組み立て直す（許可リスト）・写された応答の本文と原因の文言を置き換える・伏せる規則（値の書き出しを含む文言も省かず値だけ伏せる）・接続先を出さない・SQL は値を `?` にした形だけ・引数の値を出さない・トークンと本文の引数に `#[\SensitiveParameter]` | `KnownMessage`・`DriverMessage`・`SqlShape`・`Redactor`・`Trace`・`Transport` |
+| 3 個人情報を出さない | 形の分からない原因の文言は出さない・メール・電話番号・マイナンバー・口座番号を伏せる・利用者は内部 ID だけ | `Redactor`・`Reporter` |
 | 4 種類が分かり、ログを引ける | 件名の要約・番号に添える説明・SQL の形・Request ID（ログに付く ID と揃える）・ジョブの新しい ID と発端の ID | `Details`・`Glossary`・`SqlShape`・`JobEntrance` |
-| 5 誤って判断しない | アプリの行（TypeError は呼び出し側）・入口の順・回数と時刻（アプリのタイムゾーン） | `Source`・`Reporter` |
+| 5 誤って判断しない | アプリの行（TypeError は呼び出し側・app_line_skip の段とスケジュールの子プロセスは指さない）・原因の要約・入口の順・回数と時刻（アプリのタイムゾーン） | `Source`・`Reporter` |
 | 6 部屋を壊さない | 記法の逃がし・項目と全体の長さ・同じ例外の間引き・全体の上限 | `Text`・`Body`・`Throttle` |
 | 7 使う側を壊さない | 公開の口と設定のキーを保つ。型の違う設定は既定に戻す | `Settings`・[CHANGELOG](../CHANGELOG.md) |
 
