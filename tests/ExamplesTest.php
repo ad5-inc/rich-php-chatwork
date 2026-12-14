@@ -95,7 +95,7 @@ final class ExamplesTest extends TestCase
               43 |
               44 | return $employee;[/code]リクエスト: PUT /api/employees/{employee} ／ 利用者: 42
             Request ID: 6f1c…（中身はログをこの番号で引く）
-            同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 12 回
+            同じ例外: 14:02 の知らせの直後（60 秒）にもう 12 回起きた（送っていない）
             [hr][code]（vendor の 3 段）
             #3 app/UseCase/Actions/Employee/UpdateAction.php:42 Illuminate\Database\Eloquent\Model->update()
             #4 app/Http/Controllers/EmployeeController.php:31 App\UseCase\Actions\Employee\UpdateAction->__invoke()

@@ -123,7 +123,7 @@ SQL の形（値は ?）:
   43 |
   44 | return $employee;[/code]リクエスト: PUT /api/employees/{employee} ／ 利用者: 42
 Request ID: 6f1c…（中身はログをこの番号で引く）
-同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 12 回
+同じ例外: 14:02 の知らせの直後（60 秒）にもう 12 回起きた（送っていない）
 [hr][code]（vendor の 3 段）
 #3 app/UseCase/Actions/Employee/UpdateAction.php:42 Illuminate\Database\Eloquent\Model->update()
 #4 app/Http/Controllers/EmployeeController.php:31 App\UseCase\Actions\Employee\UpdateAction->__invoke()
@@ -208,7 +208,7 @@ SQL の形には、表名・列名などの名前が残る。次の物は値で�
 ## 気をつけること
 
 - **本番の前に試験用の部屋で確かめる**: 試験用の部屋に 1 回送って見え方を見る（見る所は [docs/maintenance.md](docs/maintenance.md#本番の前に試験用の部屋で確かめる)）
-- **間引きの最後の回数は届かない**: 「同じ例外: 前の知らせの後の 60 秒に、送らずに N 回」と「ほかの例外: N 件」は、次に送るときに添える。障害が止まると、最後のまとまりの回数は届かない。回数はおおよそで、file・array のキャッシュでは期限の無いキーができうる（次に送るときに消える）。時刻はアプリのタイムゾーン（`app.timezone`）で書く
+- **間引きの最後の回数は届かない**: 「同じ例外: {時刻} の知らせの直後（60 秒）にもう N 回起きた（送っていない）」と「ほかの例外: N 件」は、次に送るときに添える。障害が止まると、最後のまとまりの回数は届かない。回数はおおよそで、file・array のキャッシュでは期限の無いキーができうる（次に送るときに消える）。時刻はアプリのタイムゾーン（`app.timezone`）で書く
 - **送るときのタイムアウト**: ad5jp/php-chatwork はタイムアウトを指定できないので、送るところだけを部品の中で書き直し、180 秒で切っている。送る処理を差し替えるときは `Ad5\RichPhpChatwork\Transport` を実装してコンテナに登録する
 - **PHP 8.5 で非推奨の警告**: ad5jp/php-chatwork のコンストラクタ（暗黙の nullable）が、読み込むたびに deprecation を出す
 - **間引きの印はファイルに置く**: 置けなければ一時フォルダ（`sys_get_temp_dir()`）のファイルに落ちて間引くが、効くのは同じサーバーの中だけ。一時フォルダも使えなければプロセスの中だけになり、間引きと全体の上限がほとんど効かない

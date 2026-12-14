@@ -664,7 +664,7 @@ final class Reporter
     }
 
     /**
-     * 「同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 2 回。上限で送らなかった 3 回（14:05 から）」。どちらも 0 回なら出さない
+     * 「同じ例外: 14:02 の知らせの直後（60 秒）にもう 2 回起きた（送っていない）。上限で送らなかった 3 回（14:05 から）」。どちらも 0 回なら出さない
      *
      * @param array{count: int, last: ?int, first: ?int, since: ?int} $state
      */
@@ -674,10 +674,11 @@ final class Reporter
         if ($state['count'] > 0) {
             $parts[] = match (true) {
                 // 送れなかった間は、前の知らせの後の窓と合わないので、数え始めた時刻から書く
-                $state['since'] !== null => $this->clock($state['since']) . " から、送らずに {$state['count']} 回（送れなかった分を含む）",
+                $state['since'] !== null => $this->clock($state['since']) . " から、もう {$state['count']} 回起きた（送れなかった分を含む。送っていない）",
                 // 前の知らせの時刻が分からなければ、無い知らせを書かない
-                $state['last'] === null => "送らずに {$state['count']} 回",
-                default => '前の知らせ（' . $this->clock($state['last']) . '）の後の ' . self::duration($seconds) . "に、送らずに {$state['count']} 回",
+                $state['last'] === null => "もう {$state['count']} 回起きた（送っていない）",
+                // この知らせの事ではなく、前の知らせの直後に起きた回数だと読めるように書く（次に起きないと届かない）
+                default => $this->clock($state['last']) . ' の知らせの直後（' . self::duration($seconds) . "）にもう {$state['count']} 回起きた（送っていない）",
             };
         }
         if ($overflowed > 0) {

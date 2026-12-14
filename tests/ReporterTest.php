@@ -412,7 +412,7 @@ final class ReporterTest extends TestCase
         $this->reporter()->report($e);
 
         $this->assertCount(2, $this->transport->sent);
-        $this->assertStringContainsString("同じ例外: 11/10 14:02 から、送らずに 3 回（送れなかった分を含む）\n", $this->transport->sent[1]['body']);
+        $this->assertStringContainsString("同じ例外: 11/10 14:02 から、もう 3 回起きた（送れなかった分を含む。送っていない）\n", $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -426,7 +426,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 09:00:01'));
         $this->reporter()->report($e);
 
-        $this->assertStringContainsString("同じ例外: 前の知らせ（08:00）の後の 1 時間に、送らずに 1 回\n", $this->transport->sent[1]['body']);
+        $this->assertStringContainsString("同じ例外: 08:00 の知らせの直後（1 時間）にもう 1 回起きた（送っていない）\n", $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -441,8 +441,8 @@ final class ReporterTest extends TestCase
         $this->otherProcess()->report($e);
 
         $this->assertCount(2, $this->transport->sent);
-        $this->assertStringContainsString('同じ例外: 前の知らせ（', $this->transport->sent[1]['body']);
-        $this->assertStringContainsString('送らずに 1 回', $this->transport->sent[1]['body']);
+        $this->assertStringContainsString('の知らせの直後（60 秒）', $this->transport->sent[1]['body']);
+        $this->assertStringContainsString('もう 1 回起きた（送っていない）', $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -563,7 +563,7 @@ final class ReporterTest extends TestCase
         $this->reporter()->notice('ログインの失敗が多い', ['同じ ID で 22 回'], 'signin:probe');
 
         $this->assertCount(3, $this->transport->sent);
-        $this->assertStringEndsWith("同じ ID で 22 回\n同じ知らせ: 前の知らせ（10:00）の後の 1 時間に、送らずに 1 回\nrich-php-chatwork 0.6.1[/info]", $this->transport->sent[2]['body']);
+        $this->assertStringEndsWith("同じ ID で 22 回\n同じ知らせ: 10:00 の知らせの直後（1 時間）にもう 1 回起きた（送っていない）\nrich-php-chatwork 0.6.1[/info]", $this->transport->sent[2]['body']);
     }
 
     #[Test]
@@ -695,7 +695,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 05:03:30', new \DateTimeZone('UTC')));
         $this->reporter()->report($e);
 
-        $this->assertStringContainsString('同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 1 回', $this->transport->sent[1]['body']);
+        $this->assertStringContainsString('同じ例外: 14:02 の知らせの直後（60 秒）にもう 1 回起きた（送っていない）', $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -758,7 +758,7 @@ final class ReporterTest extends TestCase
         $this->reporter()->report($e);
 
         $this->assertCount(2, $this->transport->sent);
-        $this->assertStringContainsString('同じ例外: 10:00 から、送らずに 3 回（送れなかった分を含む）', $this->transport->sent[1]['body'], '前の知らせの後の窓と取り違えない言い方');
+        $this->assertStringContainsString('同じ例外: 10:00 から、もう 3 回起きた（送れなかった分を含む。送っていない）', $this->transport->sent[1]['body'], '前の知らせの後の窓と取り違えない言い方');
         $index = array_search('例外を Chatwork に送れなかった', $logged->messages, true);
         $this->assertIsInt($index);
         $failure = $logged->contexts[$index]['exception'] ?? null;
@@ -849,7 +849,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 14:06:00'));
         $this->reporter()->report($e);
 
-        $this->assertStringContainsString("同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 2 回。上限で送らなかった 3 回（14:05 から）\n", (end($this->transport->sent) ?: ['body' => ''])['body']);
+        $this->assertStringContainsString("同じ例外: 14:02 の知らせの直後（60 秒）にもう 2 回起きた（送っていない）。上限で送らなかった 3 回（14:05 から）\n", (end($this->transport->sent) ?: ['body' => ''])['body']);
     }
 
     #[Test]
@@ -1052,7 +1052,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 10:01:01'));
         $reporter->report($e);
 
-        $this->assertSame('[info][title]Probe（production）RuntimeException: 知らせを組み立てられなかった[/title]Request ID: req-1（中身はログをこの番号で引く）' . "\n" . '同じ例外: 前の知らせ（10:00）の後の 60 秒に、送らずに 1 回' . "\n" . 'rich-php-chatwork 0.6.1[/info]', $this->transport->sent[1]['body']);
+        $this->assertSame('[info][title]Probe（production）RuntimeException: 知らせを組み立てられなかった[/title]Request ID: req-1（中身はログをこの番号で引く）' . "\n" . '同じ例外: 10:00 の知らせの直後（60 秒）にもう 1 回起きた（送っていない）' . "\n" . 'rich-php-chatwork 0.6.1[/info]', $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -1481,6 +1481,21 @@ final class ReporterTest extends TestCase
         $sent = preg_replace('/\[code\] {1,2}\d+ \|.*?\[\/code\]/su', '', $this->transport->sent[0]['body'] ?? '') ?? '';
         $this->assertStringContainsString('原因: Google', $sent);
         $this->assertStringNotContainsString('原因の文言:', $sent);
+    }
+
+    #[Test]
+    public function 形の分からない原因の生の文言は_原因の行にも原因の文言の行にも出さない(): void
+    {
+        $cause = new \DomainException('{"name":"probe-person","address":"probe-address","note":"probe-json-value"}');
+        $this->reporter()->report(new RuntimeException('同期に失敗', 0, $cause));
+
+        // 前後のコードの枠（この試験の行が出る）は外して見る
+        $sent = preg_replace('/\[code\] {1,2}\d+ \|.*?\[\/code\]/su', '', $this->transport->sent[0]['body'] ?? '') ?? '';
+        $this->assertStringContainsString('原因: DomainException', $sent);
+        $this->assertStringNotContainsString('原因の文言:', $sent);
+        foreach (['probe-person', 'probe-address', 'probe-json-value'] as $value) {
+            $this->assertStringNotContainsString($value, $sent);
+        }
     }
 
     #[Test]
