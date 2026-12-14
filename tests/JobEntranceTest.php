@@ -234,6 +234,8 @@ final class JobEntranceTest extends TestCase
         $input = new \Symfony\Component\Console\Input\ArrayInput([]);
         $output = new \Symfony\Component\Console\Output\NullOutput();
         Event::dispatch(new \Illuminate\Console\Events\CommandStarting('outer', $input, $output));
+        // コマンドの始まりで補った ID を外し、出した側に ID が無い形にする（ID を残して戻す処理を見る）
+        Context::forget('request_id');
         try {
             Queue::connection('sync')->push(new FailingJob());
         } catch (RuntimeException) {
@@ -334,6 +336,49 @@ final class JobEntranceTest extends TestCase
     /**
      * 設定の 1 つのキーを読むと投げる Reporter（組み立ての失敗を起こす）。入口は本物の JobEntrance を使う
      */
+
+    #[Test]
+    public function コマンドの始まりで_ContextにコマンドとRequestIDが無ければ補う(): void
+    {
+        Event::dispatch(new \Illuminate\Console\Events\CommandStarting('report:daily', new \Symfony\Component\Console\Input\ArrayInput([]), new \Symfony\Component\Console\Output\NullOutput()));
+
+        $this->assertSame('report:daily', Context::get('command'));
+        $id = Context::get('request_id');
+        $this->assertIsString($id);
+        $this->assertMatchesRegularExpression('/\A[0-9a-f\-]{36}\z/', $id);
+
+        $body = $this->app?->make(Reporter::class)->body(new RuntimeException('probe')) ?? '';
+        $this->assertStringContainsString("コマンド: report:daily\n", $body);
+        $this->assertStringContainsString("Request ID: {$id}（中身はログをこの番号で引く）", $body);
+    }
+
+    #[Test]
+    public function コマンドの始まりで_使う側が入れた値は替えず_名前の形でない名前は入れない(): void
+    {
+        Context::add(['command' => 'probe:own', 'request_id' => 'req-own']);
+        Event::dispatch(new \Illuminate\Console\Events\CommandStarting('report:daily', new \Symfony\Component\Console\Input\ArrayInput([]), new \Symfony\Component\Console\Output\NullOutput()));
+        $this->assertSame('probe:own', Context::get('command'));
+        $this->assertSame('req-own', Context::get('request_id'));
+
+        Context::flush();
+        Event::dispatch(new \Illuminate\Console\Events\CommandStarting('probe value', new \Symfony\Component\Console\Input\ArrayInput([]), new \Symfony\Component\Console\Output\NullOutput()));
+        $this->assertNull(Context::get('command'));
+    }
+
+    #[Test]
+    public function RequestIDが無ければ_ログを引く時刻とコマンドの名前を書く(): void
+    {
+        Context::add('command', 'report:daily');
+
+        $body = $this->app?->make(Reporter::class)->body(new RuntimeException('probe')) ?? '';
+
+        $this->assertMatchesRegularExpression('/(?:^|\])Request ID: （無し）。ログは \d{1,2}\/\d{1,2} \d{2}:\d{2}:\d{2} 前後を report:daily で引く$/mu', $body);
+
+        Context::flush();
+        $body = $this->app?->make(Reporter::class)->body(new RuntimeException('probe')) ?? '';
+        $this->assertMatchesRegularExpression('/(?:^|\])Request ID: （無し）。ログは \d{1,2}\/\d{1,2} \d{2}:\d{2}:\d{2} 前後で引く$/mu', $body);
+    }
+
     private function reporterWithBrokenConfig(string $brokenKey): Reporter
     {
         $config = new class (config()->all(), $brokenKey) extends ConfigRepository {

@@ -57,7 +57,13 @@ final class Text
     private const JOINER = "\u{2060}";
 
     /**
-     * [code] の外は [ ] を全角にし、絵文字の記号を崩す。[code] の中は記法の始まり（[ の後ろが英字か /）だけを全角にし、
+     * [code] の中で記法になる物の始まり（Chatwork のタグの名前）。大文字小文字は区別しない。SQLSTATE[HY000] などタグでない [ は残す。
+     * Chatwork がタグを足したらここにも足す
+     */
+    private const TAG_START = '/\[(?=\/?(?:info|title|code|hr|to|toall|rp|qt|qtmeta|picon|piconname|preview|download|task|deleted)(?![A-Za-z0-9_]))/iu';
+
+    /**
+     * [code] の外は [ ] を全角にし、絵文字の記号を崩す。[code] の中は Chatwork のタグの始まり（TAG_START）だけを全角にし、
      * ['key']・[$i]・[] は残す（[code] の中は絵文字に替わらない）
      */
     public static function escape(string $text, bool $code): string
@@ -67,7 +73,7 @@ final class Text
         }
 
         // 置き換えに失敗したら、残すより全部を全角にする方を選ぶ
-        return self::replace('/\[(?=[A-Za-z\/])/u', '［', $text) ?? str_replace('[', '［', $text);
+        return self::replace(self::TAG_START, '［', $text) ?? str_replace('[', '［', $text);
     }
 
     /**

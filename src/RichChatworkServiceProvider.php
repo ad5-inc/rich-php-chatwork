@@ -49,7 +49,7 @@ final class RichChatworkServiceProvider extends ServiceProvider
 
             return new PhpChatworkTransport(is_int($seconds) || is_float($seconds) ? (float) $seconds : 180.0);
         }, true);
-        $this->app->bindIf(Source::class, static fn (Application $app): Source => new Source($app->basePath()), true);
+        $this->app->bindIf(Source::class, static fn (Application $app): Source => new Source($app->basePath(), Settings::strings($app->make('config'), 'app_line_skip', Source::DEFAULT_SKIP)), true);
         $this->app->bindIf(Version::class, static fn (): Version => Version::installed(), true);
         $this->app->singleton(JobEntrance::class, static fn (Application $app): JobEntrance => new JobEntrance($app->make('config')));
         $this->app->singleton(Reporter::class, static fn (Application $app): Reporter => new Reporter(
@@ -205,8 +205,8 @@ final class RichChatworkServiceProvider extends ServiceProvider
         });
         // 入口の終わり。出した側に ID が無い sync の失敗で残したジョブの ID を戻す
         // 要求の中の Artisan::call でも CommandFinished が出るので、深さを数えて一番外でだけ戻す
-        $events->listen(CommandStarting::class, static function () use ($entrance, $safely): void {
-            $safely(static fn () => $entrance()->commandStarting());
+        $events->listen(CommandStarting::class, function (CommandStarting $event) use ($entrance, $safely): void {
+            $safely(fn () => $entrance()->commandStarting($event->command, $this->app->runningInConsole()));
         });
         $events->listen(CommandFinished::class, function () use ($entrance, $safely): void {
             $safely(fn () => $entrance()->commandFinished($this->app->runningInConsole()));

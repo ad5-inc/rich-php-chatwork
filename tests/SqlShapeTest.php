@@ -64,6 +64,21 @@ final class SqlShapeTest extends PlainTestCase
     }
 
     #[Test]
+    public function 幅を超える長いselectの列の一覧は_列の数に縮めてからwhereまで残す(): void
+    {
+        $columns = implode(', ', array_map(static fn (int $i): string => "`t`.`col_{$i}`", range(1, 80)));
+        $shape = SqlShape::shape("select {$columns}, count(*) as `n` from `t` where `t`.`id` = ? and `t`.`deleted_at` is null");
+
+        $this->assertSame('select …（列 81 個） from `t` where `t`.`id` = ? and `t`.`deleted_at` is null', $shape);
+    }
+
+    #[Test]
+    public function 幅に収まるselectの列の一覧は縮めない(): void
+    {
+        $this->assertSame('select `a`, `b` from `t` where `id` = ?', SqlShape::shape('select `a`, `b` from `t` where `id` = ?'));
+    }
+
+    #[Test]
     public function 識別子に名前の文字だけを入れた物は残り_ほかの文字を含めば出さない(): void
     {
         // orderBy($request->sort) のような書き方。名前の文字だけの値は残る（README の伏せきれない物）
@@ -182,12 +197,13 @@ final class SqlShapeTest extends PlainTestCase
     #[Test]
     public function 表示幅600を超えたら_末尾を省いた印にする(): void
     {
-        $columns = implode(', ', array_map(static fn (int $i): string => "`column_{$i}`", range(1, 100)));
-        $shape = (string) SqlShape::shape("select {$columns} from `t`");
+        // 列の一覧を縮めても長い（where の条件が多い）物
+        $conditions = implode(' and ', array_map(static fn (int $i): string => "`column_{$i}` = ?", range(1, 100)));
+        $shape = (string) SqlShape::shape("select * from `t` where {$conditions}");
 
         $this->assertLessThanOrEqual(SqlShape::WIDTH, mb_strwidth($shape));
         $this->assertStringEndsWith(SqlShape::OMITTED, $shape);
-        $this->assertStringStartsWith('select `column_1`, `column_2`', $shape);
+        $this->assertStringStartsWith('select * from `t` where `column_1` = ? and `column_2`', $shape);
     }
 
     #[Test]

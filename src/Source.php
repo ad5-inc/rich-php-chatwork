@@ -11,7 +11,16 @@ use Throwable;
  */
 final class Source
 {
-    public function __construct(private readonly string $basePath)
+    /**
+     * アプリの行に選ばない段の既定（app_line_skip）。入口とミドルウェアは原因を指さない（$next を呼んだ所になる）
+     */
+    public const DEFAULT_SKIP = ['artisan', 'public/index.php', 'app/Http/Middleware/'];
+
+    /**
+     * @param list<string> $skip アプリの行に選ばない段。/ で終われば相対パスの頭、:: を含めば「クラス::メソッド」（その中の段）、ほかは相対パスそのもの。
+     *                           当たる段はアプリの行・間引きの鍵・前後のコードで vendor と同じに扱う（呼び出しの並びには残る）
+     */
+    public function __construct(private readonly string $basePath, private readonly array $skip = self::DEFAULT_SKIP)
     {
     }
 
@@ -62,7 +71,7 @@ final class Source
      */
     public function appLocation(Throwable $e): ?array
     {
-        if ($this->isApp($e->getFile())) {
+        if ($this->isAppLine($e->getFile(), self::enclosing($e->getTrace(), 0))) {
             return ['file' => $e->getFile(), 'line' => $e->getLine()];
         }
 
@@ -77,11 +86,11 @@ final class Source
         $thrown = basename($e->getFile()) . ':' . $e->getLine();
         $trace = $e->getTrace();
 
-        if ($e instanceof \TypeError && str_contains($e->getMessage(), 'called in') && isset($trace[0]['file'], $trace[0]['line']) && $this->isApp($trace[0]['file'])) {
+        if ($e instanceof \TypeError && str_contains($e->getMessage(), 'called in') && isset($trace[0]['file'], $trace[0]['line']) && $this->isAppLine($trace[0]['file'], self::enclosing($trace, 1))) {
             return new AppLine($trace[0]['file'], $trace[0]['line'], $this->relative($trace[0]['file']) . ':' . $trace[0]['line'] . "（定義は {$thrown}）");
         }
 
-        if ($this->isApp($e->getFile())) {
+        if ($this->isAppLine($e->getFile(), self::enclosing($trace, 0))) {
             return new AppLine($e->getFile(), $e->getLine(), $this->relative($e->getFile()) . ':' . $e->getLine());
         }
 
@@ -108,14 +117,54 @@ final class Source
     private function firstAppFrame(array $trace): ?array
     {
         // 型を絞った段（file と line がある）を返り値まで保つため、ループで書く
-        foreach ($trace as $frame) {
+        foreach ($trace as $index => $frame) {
             $file = $frame['file'] ?? null;
             $line = $frame['line'] ?? null;
-            if (is_string($file) && is_int($line) && $this->isApp($file)) {
+            if (is_string($file) && is_int($line) && $this->isAppLine($file, self::enclosing($trace, $index + 1))) {
                 return ['file' => $file, 'line' => $line];
             }
         }
 
         return null;
+    }
+
+    /**
+     * アプリの行に選べる場所か。アプリのコードで、app_line_skip のどれにも当たらない
+     *
+     * @param ?string $enclosing その場所を含む関数（クラス::メソッド）
+     */
+    private function isAppLine(string $path, ?string $enclosing): bool
+    {
+        if (! $this->isApp($path)) {
+            return false;
+        }
+
+        $relative = $this->relative($path);
+        foreach ($this->skip as $rule) {
+            $hit = match (true) {
+                str_contains($rule, '::') => $enclosing !== null && ($enclosing === $rule || str_ends_with($enclosing, '\\' . $rule)),
+                str_ends_with($rule, '/') => str_starts_with($relative, $rule),
+                default => $relative === $rule,
+            };
+            if ($hit) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 呼び出しの並びの $index 段目の関数（クラス::メソッド）。段 i の場所（file:line）は、段 i+1 の関数の中にある（投げた場所は段 0 の関数の中）
+     *
+     * @param list<array<string, mixed>> $trace
+     */
+    private static function enclosing(array $trace, int $index): ?string
+    {
+        $frame = $trace[$index] ?? null;
+        $class = $frame['class'] ?? null;
+        $function = $frame['function'] ?? null;
+
+        return is_string($class) && is_string($function) ? "{$class}::{$function}" : null;
     }
 }

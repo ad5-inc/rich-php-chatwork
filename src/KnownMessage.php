@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ad5\RichPhpChatwork;
 
+use Google\Service\Exception as GoogleServiceException;
+use GuzzleHttp\Exception\BadResponseException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -42,6 +44,10 @@ final class KnownMessage
                 $e instanceof QueryException => self::query($e, $sqlBelow),
                 $e instanceof RequestException => self::request($e),
                 $e instanceof ConnectionException => self::connection($e),
+                // google/apiclient と guzzle は入っていない環境もある（instanceof は無いクラスでも false になる）
+                $e instanceof GoogleServiceException => self::google($e),
+                Details::scheduled($e) !== null => self::schedule(Details::scheduled($e)),
+                $e instanceof BadResponseException => self::badResponse($e),
                 default => ProcessFailure::of($e)?->message,
             };
         } catch (Throwable) {
@@ -85,6 +91,12 @@ final class KnownMessage
         return match (true) {
             $driver === 1045 => '認証に失敗',
             $driver === 2002 && preg_match(self::NAME_LOOKUP, $driverMessage) === 1 => self::NAME_LOOKUP_WORDS,
+            // DB が止まっている・ポートの誤り
+            $driver === 2002 && stripos($driverMessage, 'Connection refused') !== false => '接続を断られた',
+            // 経路・混雑・DB の負荷
+            $driver === 2002 && preg_match('/timed out|Operation timed out/i', $driverMessage) === 1 => '接続の時間切れ',
+            // localhost のソケットの置き場の誤り・DB が止まっている
+            $driver === 2002 && stripos($driverMessage, 'No such file or directory') !== false => 'ソケットが無い',
             // 2006（MySQL server has gone away）はつながった後に切れた物
             $driver === 2006 => '接続が切れた',
             default => '接続できない',
@@ -103,6 +115,47 @@ final class KnownMessage
         }
 
         return "HTTP {$status} {$method} {$origin}" . UrlPath::redact($uri->getPath());
+    }
+
+    /**
+     * スケジュールのコマンドの失敗。コマンドラインの引数（--token の値・ファイルのパスなど）は出さない
+     *
+     * @param array{name: ?string, exit: int}|null $scheduled
+     */
+    private static function schedule(?array $scheduled): string
+    {
+        return match (true) {
+            $scheduled === null => self::FAILED,
+            $scheduled['name'] === null => "スケジュールのコマンドが終了コード {$scheduled['exit']} で終わった（コマンドラインはログ）",
+            default => "スケジュールのコマンド {$scheduled['name']} が終了コード {$scheduled['exit']} で終わった（引数はログ）",
+        };
+    }
+
+    /**
+     * Google の API の失敗。文言は応答の本文（JSON）なので出さない。URL は例外に無い。reason は種類の行に出る
+     */
+    private static function google(GoogleServiceException $e): string
+    {
+        $status = $e->getCode();
+
+        return ($status > 0 ? "HTTP {$status}" : 'HTTP') . '（Google の API。応答の本文はログ）';
+    }
+
+    /**
+     * Laravel の Http を通さない素の Guzzle の 4xx・5xx。文言は応答の本文を含むので、状態・メソッド・ホスト・伏せたパスだけにする
+     */
+    private static function badResponse(BadResponseException $e): string
+    {
+        $status = $e->getResponse()->getStatusCode();
+        $request = $e->getRequest();
+        $method = $request->getMethod();
+        $origin = self::origin($request->getUri());
+
+        if ($origin === null || preg_match('/\A[A-Z]{1,10}\z/', $method) !== 1) {
+            return "HTTP {$status}";
+        }
+
+        return "HTTP {$status} {$method} {$origin}" . UrlPath::redact($request->getUri()->getPath());
     }
 
     private static function connection(ConnectionException $e): string

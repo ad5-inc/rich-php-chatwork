@@ -33,6 +33,9 @@ final class SqlShape
 
     public const OMITTED = '…（長いので省いた。全文はログ）';
 
+    /** select の列の一覧を縮める幅（これ以下なら縮めない） */
+    private const COLUMNS_MIN_WIDTH = 60;
+
     /** 括弧の中の ? の並びを縮める数（これより少なければ縮めない） */
     private const LIST_MIN = 4;
 
@@ -90,8 +93,41 @@ final class SqlShape
         if ($truncated) {
             $text .= '…';
         }
+        if (mb_strwidth($text) > self::WIDTH) {
+            $text = self::shortenColumns($text);
+        }
 
         return mb_strwidth($text) > self::WIDTH ? mb_strimwidth($text, 0, self::WIDTH, self::OMITTED, 'UTF-8') : $text;
+    }
+
+    /**
+     * 先頭の select の列の一覧を「…（列 N 個）」にする。幅で後ろから切ると where が消えて、どの行を探したかが分からなくなるため。
+     * 列は括弧の外の , で数える。括弧の外の from が無ければ（読み取りを切った・select でない）そのまま
+     */
+    private static function shortenColumns(string $text): string
+    {
+        if (! str_starts_with($text, 'select ')) {
+            return $text;
+        }
+
+        $depth = 0;
+        $columns = 1;
+        $length = strlen($text);
+        for ($i = strlen('select '); $i < $length; $i++) {
+            $char = $text[$i];
+            if ($char === '(') {
+                $depth++;
+            } elseif ($char === ')') {
+                $depth = max(0, $depth - 1);
+            } elseif ($depth === 0 && $char === ',') {
+                $columns++;
+            } elseif ($depth === 0 && substr($text, $i, 6) === ' from ') {
+                // 短い一覧（select * など）は縮めない
+                return $i - strlen('select ') > self::COLUMNS_MIN_WIDTH ? "select …（列 {$columns} 個）" . substr($text, $i) : $text;
+            }
+        }
+
+        return $text;
     }
 
     /**

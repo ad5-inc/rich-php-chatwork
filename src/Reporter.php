@@ -119,7 +119,7 @@ final class Reporter
                 $compose = fn (array $extra): string => $this->minimal($e, $extra);
             }
 
-            $seconds = Settings::positive($this->config, 'throttle_seconds', 60);
+            $seconds = $this->window($e);
             $this->deliver($token, $room, $key, $seconds, $compose, fn (array $extra): string => $this->oversized($e, $extra), '同じ例外', $name);
         } catch (Throwable $sendError) {
             $this->logFailure('例外を Chatwork に送れなかった', $sendError, $e);
@@ -190,6 +190,12 @@ final class Reporter
         [$state, $driver] = $main instanceof QueryException ? Details::sqlState($main) : [null, null];
         $disconnected = Details::isOutage($state, $driver);
 
+        // スケジュールの失敗はどのコマンドでも投げる場所（artisan・schedule:run）が同じなので、コマンドの名前と要約で分ける
+        $scheduled = Details::scheduled($main);
+        if ($scheduled !== null) {
+            return 'rich-chatwork:' . sha1('schedule|' . ($scheduled['name'] ?? '') . '|' . (Details::of($main)->summary ?? ''));
+        }
+
         $line = $this->source->appLine($main, null);
         $where = match (true) {
             $disconnected => '',
@@ -198,6 +204,45 @@ final class Reporter
         };
 
         return 'rich-chatwork:' . sha1($where . '|' . $main::class . '|' . ($state ?? ''));
+    }
+
+    /**
+     * 本文の最後の行。release を設定していれば「アプリ {release} ／ rich-php-chatwork {版}」。形（英数字と . _ + -、40 文字まで）が合わなければ添えない
+     */
+    private function versionLine(): string
+    {
+        $release = Settings::string($this->config, 'release');
+
+        return preg_match('/\A[A-Za-z0-9._+\-]{1,40}\z/', $release) === 1 ? "アプリ {$release} ／ " . $this->version->line() : $this->version->line();
+    }
+
+    /**
+     * 送る処理の例外が、接続した後の時間切れ（届いている事がある）か。このクラスが無い版の Guzzle（時間切れを ConnectException だけで投げる物）では当たらず、印を消して送り直す（二重に届きうる。README に書いた）
+     */
+    private static function mayHaveArrived(Throwable $sendError): bool
+    {
+        for ($e = $sendError, $depth = 0; $e !== null && $depth < 5; $e = $e->getPrevious(), $depth++) {
+            if ($e instanceof \GuzzleHttp\Exception\NetworkTimeoutException || $e instanceof \GuzzleHttp\Exception\ResponseTimeoutException) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 同じ例外を間引く秒数。スケジュールの失敗は毎分のスケジュールが短い窓をすり抜けて送り続けるので、別の長い窓（既定 1 時間）にする
+     */
+    private function window(Throwable $e): int
+    {
+        $seconds = Settings::positive($this->config, 'throttle_seconds', 60);
+        try {
+            $scheduled = Details::scheduled(Chain::of($e, $this->wrappers())->main) !== null;
+        } catch (Throwable) {
+            return $seconds;
+        }
+
+        return $scheduled ? Settings::positive($this->config, 'schedule_throttle_seconds', 3600) : $seconds;
     }
 
     /**
@@ -240,6 +285,12 @@ final class Reporter
             }
             $this->transport->send($token, $room, $body);
         } catch (Throwable $sendError) {
+            // 接続した後の時間切れは、Chatwork が受けて書き込んでいる事がある。印を消すと次の回に同じ知らせが二重に届くので、送ったとみなす
+            if (self::mayHaveArrived($sendError)) {
+                $this->throttle->sent($key);
+
+                throw $sendError;
+            }
             $this->throttle->release($key, $state, true);
             $this->throttle->restoreOverflow($overflow);
 
@@ -305,10 +356,12 @@ final class Reporter
     {
         try {
             if ($e === null) {
-                $head = Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ' . $noticeTitle, false, null, self::TITLE_WIDTH);
+                $redactor = new Redactor(Settings::strings($this->config, 'message_redact_patterns', []));
+                $head = Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ', false, null, self::TITLE_WIDTH) . Text::field($noticeTitle, false, $redactor->message(...), self::TITLE_WIDTH);
+                $head = Text::cut($head, self::TITLE_WIDTH);
             } else {
-                $main = Chain::of($e, $this->wrappers())->main;
-                $head = $this->title(new Names($this->source)->short($main::class), Details::of($main)->summary);
+                $chain = Chain::of($e, $this->wrappers());
+                $head = $this->title(new Names($this->source)->short($chain->main::class), self::summary($chain));
             }
         } catch (Throwable) {
             $head = $e === null ? '知らせ' : Text::escape(new Names($this->source)->short($e::class), false);
@@ -334,7 +387,7 @@ final class Reporter
             $ids = [];
         }
 
-        return implode("\n", [...$ids, ...array_values(array_filter($extra, is_string(...))), $this->version->line()]);
+        return implode("\n", [...$ids, ...array_values(array_filter($extra, is_string(...))), $this->versionLine()]);
     }
 
     /**
@@ -388,11 +441,16 @@ final class Reporter
         $kind = Details::of($main);
         $view = $chain->view($this->source);
         $appLine = $this->source->appLine($main, $view);
+        // スケジュールの失敗の投げた場所は schedule:run の側（artisan）で、原因は子のプロセスの中にある。前後のコードも出さない
+        $scheduled = Details::scheduled($main);
+        if ($scheduled !== null) {
+            $appLine = new AppLine(null, null, '無し（スケジュールの子プロセス）');
+        }
         $body = new Body();
 
         $shape = $main instanceof QueryException ? SqlShape::of($main) : null;
         $assembled = KnownMessage::of($main, $shape !== null);
-        $message = $this->message($main, $assembled, $redactor);
+        $message = $this->message($main, $assembled, $redactor, $chain->causes);
         if ($message !== null) {
             $body->code($message, 'message');
         }
@@ -415,10 +473,19 @@ final class Reporter
             $body->text(Text::field('包んだもの: ' . $wrapped . ($view === null ? '' : "（ビュー {$view}）"), false, null, self::LINE_WIDTH));
         }
         foreach ($chain->causes as $cause) {
-            $body->text(Text::field('原因: ' . $names->class($cause::class) . '（' . $this->source->relative($cause->getFile()) . ':' . $cause->getLine() . '）', false, null, self::LINE_WIDTH));
+            // 原因の要約は決まった値だけ（HTTP の状態・Google の reason・SQLSTATE など）。原因の文言そのものは出さない
+            $causeSummary = Details::of($cause)->summary;
+            $body->text(Text::field('原因: ' . $names->class($cause::class) . '（' . $this->source->relative($cause->getFile()) . ':' . $cause->getLine() . '）' . ($causeSummary === null ? '' : "・{$causeSummary}"), false, null, self::LINE_WIDTH));
+            $known = KnownMessage::of($cause);
+            if ($known !== null && $known !== KnownMessage::FAILED && ($message === null || ! str_contains($message, Text::escape($known, true)))) {
+                $body->text(Text::field("原因の文言: {$known}", false, null, self::LINE_WIDTH));
+            }
         }
 
         $body->text(Text::field('アプリの行: ' . $appLine->text, false, null, self::LINE_WIDTH));
+        if ($scheduled !== null) {
+            $body->text(Text::field('子の例外は別の知らせか、子のログを ' . ($scheduled['name'] ?? 'コマンドの名前') . ' と ' . $this->now('n/j H:i') . ' 前後で引く', false, null, self::LINE_WIDTH));
+        }
         $snippet = $appLine->file !== null && $appLine->line !== null && $this->snippetAllowed($appLine->file)
             ? new Snippet($this->source, $redactor)->at($appLine->file, $appLine->line)
             : null;
@@ -440,9 +507,9 @@ final class Reporter
             $body->hr('trace')->code(Text::escape($trace, true), 'trace');
         }
         // 版は目立たせないよう一番下に置く。長さで塊を落としても残す
-        $body->text($this->version->line());
+        $body->text($this->versionLine());
 
-        $title = $this->title($names->short($main::class), $kind->summary);
+        $title = $this->title($names->short($main::class), self::summary($chain));
         $text = $body->render($title);
 
         // 文字列の途中では切らず、塊で落とす（呼び出しの並び → 前後のコード → SQL の形）
@@ -468,7 +535,10 @@ final class Reporter
      * 例外の文言。形の分かる例外は組み立て直した物、それ以外は元の文言を伏せた物を、どんな文言でも省かずに出す。
      * 何の例外かを知らせだけで分かるようにするため（README「ゴール」の 2）。長さだけ message_max_length で切る
      */
-    private function message(Throwable $main, ?string $assembled, Redactor $redactor): ?string
+    /**
+     * @param list<Throwable> $causes
+     */
+    private function message(Throwable $main, ?string $assembled, Redactor $redactor, array $causes = []): ?string
     {
         $width = Settings::positive($this->config, 'message_max_length', 500);
 
@@ -482,7 +552,60 @@ final class Reporter
             return null;
         }
 
-        return Text::field($message, true, fn (string $text): ?string => $redactor->message($this->source->relativeIn($text)), $width);
+        return Text::field($message, true, fn (string $text): ?string => $this->redactWithCauses($text, $causes, $redactor), $width);
+    }
+
+    /** 主の文言に写された原因の文言を探すときの、最も短い長さ（短い文言は別の語に当たるので探さない） */
+    private const COPIED_MIN = 10;
+
+    /** 原因の文言が途中で切られて写されたときに探す、頭の長さ */
+    private const COPIED_HEAD = 40;
+
+    /**
+     * 主の文言を伏せる。形の分かる原因（HTTP・Google・DB など）の文言がそのまま写されていたら、そこを原因の組み立てた文言に置き換える。
+     * アプリが「同期に失敗: {$e->getMessage()}」と詰めると、応答の本文（JSON）が主の文言に入るため。
+     * 全文が無くても頭の COPIED_HEAD 文字があれば、そこから後ろを置き換える（アプリが途中で切って写した物）
+     *
+     * @param list<Throwable> $causes
+     */
+    private function redactWithCauses(string $text, array $causes, Redactor $redactor): ?string
+    {
+        // 前後の空白は伏せる処理で落ちうるので、外して戻す（「同期に失敗: 」の後ろの空白を残す）
+        $redact = function (string $part) use ($redactor): ?string {
+            $core = trim($part);
+            if ($core === '') {
+                return $part;
+            }
+            $redacted = $redactor->message($this->source->relativeIn($core));
+            $start = strspn($part, " \n");
+
+            return $redacted === null ? null : substr($part, 0, $start) . $redacted . substr($part, $start + strlen($core));
+        };
+
+        foreach ($causes as $cause) {
+            $known = KnownMessage::of($cause);
+            $copied = Text::scrub(rtrim($cause->getMessage()), true);
+            if ($known === null || $known === KnownMessage::FAILED || $copied === null || mb_strlen($copied) < self::COPIED_MIN) {
+                continue;
+            }
+
+            $position = mb_strpos($text, $copied);
+            $length = mb_strlen($copied);
+            if ($position === false && mb_strlen($copied) > self::COPIED_HEAD) {
+                $position = mb_strpos($text, mb_substr($copied, 0, self::COPIED_HEAD));
+                $length = $position === false ? 0 : mb_strlen($text) - $position;
+            }
+            if ($position === false) {
+                continue;
+            }
+
+            $before = $redact(mb_substr($text, 0, $position));
+            $after = $redact(mb_substr($text, $position + $length));
+
+            return $before === null || $after === null ? null : $before . $known . $after;
+        }
+
+        return $redact($text);
     }
 
     /**
@@ -519,14 +642,18 @@ final class Reporter
             $lines[] = 'コマンド: ' . Text::field($name, false, null, self::ID_WIDTH);
         } elseif (! $this->app->runningInConsole()) {
             $user = $this->user();
-            $lines[] = 'リクエスト: ' . Text::field($this->route(), false, $redactor->request(...), self::REQUEST_WIDTH)
+            // ルートのテンプレート（{file?} など）は値を含まないので伏せない（? を問い合わせと読んで後ろを伏せてしまう）
+            $lines[] = 'リクエスト: ' . Text::field($this->route(), false, null, self::REQUEST_WIDTH)
                 . ' ／ 利用者: ' . ($user === null ? '未ログイン' : Text::field($user, false, null, self::ID_WIDTH));
         } elseif (($request = $this->context('request')) !== null) {
             // ルートを持たない入口で、使う側が Context に明示した物
             $lines[] = 'リクエスト: ' . Text::field($request, false, $redactor->request(...), self::REQUEST_WIDTH);
         }
 
-        return [...$lines, ...$this->idLines($job)];
+        // ログの置き場の案内（任意の log_hint。使う側が書く決まった文）。値ではないので伏せない
+        $hint = Settings::string($this->config, 'log_hint');
+
+        return [...$lines, ...$this->idLines($job), ...($hint === '' ? [] : [Text::field("ログ: {$hint}", false, null, self::LINE_WIDTH)])];
     }
 
     /**
@@ -543,7 +670,15 @@ final class Reporter
         $field = static fn (string $id): string => Text::field($id, false, null, self::ID_WIDTH);
 
         if ($job === null) {
-            return [$current === null ? 'Request ID: （無し）' : 'Request ID: ' . $field($current) . '（中身はログをこの番号で引く）'];
+            if ($current === null) {
+                // 番号が無いときは、ログを引く手がかり（時刻とコマンドの名前）を書く
+                $command = $this->context('command');
+                $name = $command === null ? '' : (preg_split('/\s+/', trim($command))[0] ?? '');
+
+                return ['Request ID: （無し）。ログは ' . $this->now('n/j H:i:s') . ' 前後' . ($name === '' ? '' : 'を ' . $field($name) . ' ') . 'で引く'];
+            }
+
+            return ['Request ID: ' . $field($current) . '（中身はログをこの番号で引く）'];
         }
         if ($job['sync'] && $current !== null && $current !== $job['id']) {
             return ['Request ID: ' . $field($job['id']) . '（ジョブの中のログ）', '発端の Request ID: ' . $field($current) . '（例外の記録はこの番号）'];
@@ -573,7 +708,7 @@ final class Reporter
     }
 
     /**
-     * 「同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 2 回。上限で送らなかった 3 回（14:05 から）」。どちらも 0 回なら出さない
+     * 「同じ例外: 14:02 の知らせの直後（60 秒）にもう 2 回起きた（送っていない）。上限で送らなかった 3 回（14:05 から）」。どちらも 0 回なら出さない
      *
      * @param array{count: int, last: ?int, first: ?int, since: ?int} $state
      */
@@ -583,10 +718,11 @@ final class Reporter
         if ($state['count'] > 0) {
             $parts[] = match (true) {
                 // 送れなかった間は、前の知らせの後の窓と合わないので、数え始めた時刻から書く
-                $state['since'] !== null => $this->clock($state['since']) . " から、送らずに {$state['count']} 回（送れなかった分を含む）",
+                $state['since'] !== null => $this->clock($state['since']) . " から、もう {$state['count']} 回起きた（送れなかった分を含む。送っていない）",
                 // 前の知らせの時刻が分からなければ、無い知らせを書かない
-                $state['last'] === null => "送らずに {$state['count']} 回",
-                default => '前の知らせ（' . $this->clock($state['last']) . '）の後の ' . self::duration($seconds) . "に、送らずに {$state['count']} 回",
+                $state['last'] === null => "もう {$state['count']} 回起きた（送っていない）",
+                // この知らせの事ではなく、前の知らせの直後に起きた回数だと読めるように書く（次に起きないと届かない）
+                default => $this->clock($state['last']) . ' の知らせの直後（' . self::duration($seconds) . "）にもう {$state['count']} 回起きた（送っていない）",
             };
         }
         if ($overflowed > 0) {
@@ -599,6 +735,13 @@ final class Reporter
     /**
      * アプリのタイムゾーンの時刻。当日でなければ日付を付ける
      */
+    private function now(string $format): string
+    {
+        $timezone = $this->config->get('app.timezone');
+
+        return Carbon::now(is_string($timezone) && $timezone !== '' ? $timezone : date_default_timezone_get())->format($format);
+    }
+
     private function clock(int $timestamp): string
     {
         $timezone = $this->config->get('app.timezone');
@@ -625,7 +768,7 @@ final class Reporter
     private function composeNotice(string $title, array $lines, ?string $code, array $extra): string
     {
         $redactor = new Redactor(Settings::strings($this->config, 'message_redact_patterns', []));
-        $heading = Text::cut(Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ', false, null, self::TITLE_WIDTH) . Text::field($title, false, null, self::TITLE_WIDTH), self::TITLE_WIDTH);
+        $heading = Text::cut(Text::field($this->expand('notice_title', '{app}（{env}）') . '知らせ: ', false, null, self::TITLE_WIDTH) . Text::field($title, false, $redactor->message(...), self::TITLE_WIDTH), self::TITLE_WIDTH);
         // 地の文の行も枠も、使う側が書いた物なので省かず、伏せるだけにする
         $rows = array_map(static fn (string $line): string => Text::field($line, false, $redactor->message(...), self::LINE_WIDTH), $lines);
         $codeLines = $code === null ? null : array_map(
@@ -642,7 +785,7 @@ final class Reporter
                 ...($keepCode < count($codeLines) ? ['（以下 ' . (count($codeLines) - $keepCode) . ' 行は省いた）'] : []),
             ]);
             $omitted = $keepRows < count($rows) ? '（以下 ' . (count($rows) - $keepRows) . ' 行は省いた）' : null;
-            $text = self::noticeBody(array_slice($rows, 0, $keepRows), $omitted, $block, [...$extra, $this->version->line()])->render($heading);
+            $text = self::noticeBody(array_slice($rows, 0, $keepRows), $omitted, $block, [...$extra, $this->versionLine()])->render($heading);
 
             $over = mb_strlen($text) - Body::MAX_LENGTH;
             if ($over <= 0) {
@@ -694,6 +837,22 @@ final class Reporter
         }
 
         return $body;
+    }
+
+    /**
+     * 件名の要約。主に見る例外に無ければ、要約のある最初の原因の物（「原因 」を付ける）
+     */
+    private static function summary(Chain $chain): ?string
+    {
+        $summary = Details::of($chain->main)->summary;
+        foreach ($summary === null ? $chain->causes : [] as $cause) {
+            $causeSummary = Details::of($cause)->summary;
+            if ($causeSummary !== null) {
+                return "原因 {$causeSummary}";
+            }
+        }
+
+        return $summary;
     }
 
     private function title(string $class, ?string $summary): string

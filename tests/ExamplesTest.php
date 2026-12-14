@@ -95,7 +95,7 @@ final class ExamplesTest extends TestCase
               43 |
               44 | return $employee;[/code]リクエスト: PUT /api/employees/{employee} ／ 利用者: 42
             Request ID: 6f1c…（中身はログをこの番号で引く）
-            同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 12 回
+            同じ例外: 14:02 の知らせの直後（60 秒）にもう 12 回起きた（送っていない）
             [hr][code]（vendor の 3 段）
             #3 app/UseCase/Actions/Employee/UpdateAction.php:42 Illuminate\Database\Eloquent\Model->update()
             #4 app/Http/Controllers/EmployeeController.php:31 App\UseCase\Actions\Employee\UpdateAction->__invoke()
@@ -236,7 +236,7 @@ final class ExamplesTest extends TestCase
             '1452 の外部キー' => [
                 $this->queryFailure('23000', 1452, 'Integrity constraint violation', 'Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`evaluations`, CONSTRAINT `evaluations_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'insert into `evaluations` (`employee_id`, `period_id`, `score`) values (101, 7, 80), (102, 7, 75), (103, 7, 90)'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 参照先が無い・SQLSTATE 23000[/title][code]SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (（伏せた）) (Connection: mysql, SQL: 下の枠)[/code]説明: 外部キーの指す先の行が無い
+                    [info][title]example-app（production）QueryException: 参照先が無い・SQLSTATE 23000[/title][code]SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`{db}`.`evaluations`, CONSTRAINT `evaluations_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`)) (Connection: mysql, SQL: 下の枠)[/code]説明: 外部キーの指す先の行が無い
                     SQL の形（値は ?）:
                     [code]insert into `evaluations` (`employee_id`, `period_id`, `score`) values (?, ?, ?) ×3[/code]アプリの行: …
                     TEXT,
@@ -244,7 +244,7 @@ final class ExamplesTest extends TestCase
             '接続の失敗' => [
                 $this->connectionFailure('SQLSTATE[HY000] [2002] Connection refused', 'select * from `sessions` where `id` = ? limit 1'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 接続できない・SQLSTATE HY000[/title][code]SQLSTATE［HY000] [2002] 接続できない（詳細はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: DB につながらない
+                    [info][title]example-app（production）QueryException: 接続できない・SQLSTATE HY000[/title][code]SQLSTATE[HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: DB につながらない
                     SQL の形（値は ?）:
                     [code]select * from `sessions` where `id` = ? limit ?[/code]アプリの行: …
                     TEXT,
@@ -252,7 +252,7 @@ final class ExamplesTest extends TestCase
             'whereIntegerInRaw の大きな並び' => [
                 $this->queryFailure('HY000', 3024, 'General error', 'Query execution was interrupted, maximum statement execution time exceeded', 'select * from `employees` where `employees`.`id` in (' . implode(', ', range(1, 1200)) . ') and `employees`.`deleted_at` is null'),
                 <<<'TEXT'
-                    [info][title]example-app（production）QueryException: 問い合わせの時間切れ・SQLSTATE HY000[/title][code]SQLSTATE［HY000] ドライバー 3024（文言はログ） (Connection: mysql, SQL: 下の枠)[/code]説明: 問い合わせが実行時間の上限を超えた
+                    [info][title]example-app（production）QueryException: 問い合わせの時間切れ・SQLSTATE HY000[/title][code]SQLSTATE[HY000]: General error: 3024 Query execution was interrupted, maximum statement execution time exceeded (Connection: mysql, SQL: 下の枠)[/code]説明: 問い合わせが実行時間の上限を超えた
                     SQL の形（値は ?）:
                     [code]select * from `employees` where `employees`.`id` in (? ×1200) and `employees`.`deleted_at` is null[/code]アプリの行: …
                     TEXT,

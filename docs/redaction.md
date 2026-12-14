@@ -38,12 +38,13 @@
 
 | 順 | 規則 | 伏せる例 | 伏せない例 |
 | --- | --- | --- | --- |
-| 1 | 別の例外が写した DB の文言 | 最初の `(Connection: ` から後ろ: `(Connection: mysql, Host: …, SQL: select …)` → `(Connection: mysql, SQL: （ログ）)`。`, SQL: ` が無ければ（途中で切れた）そこから全部 `（伏せた）`。`(Connection: ` も無ければ `SQLSTATE[23000] （伏せた）`。前は、接続の失敗なら `SQLSTATE[HY000] [1045] 認証に失敗（詳細はログ）` などの固定の言葉、許可リストの形なら値だけ伏せ、どちらでもなければ `SQLSTATE[HY000] [1049] （伏せた）` のように SQLSTATE（`[番号]` があればそこまで）より後ろを伏せる（1044・1049・1130・2003・2005、pgsql の `Key (…)=(…)`・`Failing row contains (…)` など） | SQLSTATE・ドライバーの番号・後ろの `(View: ….php)` の繰り返し（パスの形のときだけ） |
+| 1 | 別の例外が写した DB の文言 | 最初の `(Connection: ` から後ろ: `(Connection: mysql, Host: …, SQL: select …)` → `(Connection: mysql, SQL: （ログ）)`。`, SQL: ` が無ければ（途中で切れた）そこから全部 `（伏せた）`。`(Connection: ` が無い（アプリが詰め直した・途中で切れた）ときは全体を「前」として扱う。前は、接続の失敗なら `SQLSTATE[HY000] [1045] 認証に失敗（詳細はログ）` などの固定の言葉、許可リストの形なら値だけ伏せ、どちらでもなければ `SQLSTATE[HY000] [1049] （伏せた）` のように SQLSTATE（`[番号]` があればそこまで）より後ろを伏せる（1044・1049・1130・2003・2005、pgsql の `Key (…)=(…)`・`Failing row contains (…)` など） | SQLSTATE・ドライバーの番号・後ろの `(View: ….php)` の繰り返し（パスの形のときだけ） |
+| 1b | 写した HTTP の失敗の応答の本文。Laravel の Http の `HTTP request returned status code N:` と Guzzle の ``resulted in a `…` response:`` から後ろを全部 | `HTTP request returned status code 400: （応答の本文は伏せた）` | その前の文（`同期に失敗: ` など） |
 | 2 | JWT（`eyJ….….…`） | `jwt （伏せた）` | — |
 | 3 | パスワードのハッシュ（`$2y$…`・`$argon2id$…`） | `hash （伏せた）` | — |
 | 4 | `Bearer …`・`Basic …` | `Bearer （伏せた）` | — |
 | 5 | URL の利用者情報 | `https://（伏せた）@host.example/x` | `https://host.example/x` |
-| 6 | URL・パスの `?` 以降 | `GET /api/x?（伏せた）` | 前後のコードの `'/api/x?page=1'` |
+| 6 | URL・パスの `?` 以降 | `GET /api/x?（伏せた）` | 前後のコードの `'/api/x?page=1'`・ルートのテンプレート `GET /files/{file?}`（リクエストの行のルートには当てない） |
 | 7 | メールアドレス（`@` の代わりの `%40` も） | `to （伏せた） failed` | リクエストの中（規則 6 だけ） |
 | 7b | 電話番号（`0[1-9]` か `+81` で始まる 10〜11 桁）・クレジットカード（4 桁×4・Amex の 4-6-5・Diners の 4-6-4。12 桁の規則より先）・マイナンバー（12 桁）・`口座`・`account` の後ろ 20 文字までの 7 桁 | `03-1234-5678`・`０３－１２３４－５６７８`・`+81 90-1234-5678`・`(03)1234-5678`・`1234 5678 9012`・`口座番号: 1234567` | SQLSTATE `22001`・HTTP `503`・行番号・`0012345678` のような 0 埋めの番号・UUID の最後の 12 桁・ファイル名の中の数字・前後のコード |
 | 8 | キーと値（`Authorization` は方式ごと） | `{"password":（伏せた）}`・`'password' => （伏せた）`・`$secret = （伏せた）`・`XSRF-TOKEN=（伏せた）`・`[password] => （伏せた）`（print_r）・`user[password]=（伏せた）`・`{\"password\":（伏せた）}`（エスケープした JSON）・`Authorization: （伏せた）, rest`・`暗証番号: （伏せた）`・`パスワードは （伏せた） です`・`確認コード「（伏せた）」` | `CSRF token mismatch.`・`The token field is required.`・前後のコードの `$request->password` |
@@ -81,7 +82,7 @@
 | --- | --- |
 | ドライバーの文言が許可リストに当たる | `SQLSTATE[22001]: String data, right truncated: 1406 Data too long for column 'name' at row 1 (Connection: mysql, SQL: （ログ）)` |
 | 許可リストに当たらない（権限の不足 1142 など） | `SQLSTATE[42000] ドライバー 1142（文言はログ） (Connection: mysql)` |
-| 接続の失敗（SQLSTATE `08xxx`、または `HY000` でドライバー 2002・2006・1045。`Details::CONNECTION_FAILURE_DRIVERS`） | `SQLSTATE[HY000] [1045] 認証に失敗（詳細はログ） (Connection: mysql)`。2002 で名前が引けないときは `名前が引けない`、2006 は `接続が切れた`、ほかは `接続できない` |
+| 接続の失敗（SQLSTATE `08xxx`、または `HY000` でドライバー 2002・2006・1045。`Details::CONNECTION_FAILURE_DRIVERS`） | `SQLSTATE[HY000] [1045] 認証に失敗（詳細はログ） (Connection: mysql)`。2002 は文言を読んで `名前が引けない`・`接続を断られた`（Connection refused）・`接続の時間切れ`（timed out）・`ソケットが無い`（No such file or directory）を言い分ける（文言は出さない）。2006 は `接続が切れた`、ほかは `接続できない` |
 | SQL の形を別の枠に出すとき（上のどの場合も） | 末尾を `(Connection: mysql, SQL: 下の枠)` にする |
 | previous が PDOException でない | `SQLSTATE[HY000] （文言はログ） (Connection: mysql)` |
 
@@ -101,14 +102,18 @@
 | `Truncated incorrect \w+ value: '…'` | 値 |
 | `Unknown column '…' in '…'` | なし |
 | `… near '…' at line N`（前に `'` を含まない） | near の後ろ |
-| `Cannot add or update a child row: a foreign key constraint fails (…)` | 括弧の中 |
+| `Cannot add or update a child row: a foreign key constraint fails (…)`（1452）・`Cannot delete or update a parent row: …`（1451） | 括弧の中が名前だけの形（`` `db`.`表`, CONSTRAINT `名前` FOREIGN KEY (`列`) REFERENCES `表` (`列`) `` と ON DELETE・ON UPDATE）なら db を `{db}` にして残す。ほかの文字があれば括弧の中を伏せる |
+| `Table '…' doesn't exist`（1146） | なし。`db.表` の db は `{db}` にする（名前の形のときだけ） |
 | `Column '…' cannot be null` | なし |
 | `Out of range value for column '…' at row N` | なし |
 | `Field '…' doesn't have a default value` | なし |
+| `Subquery returns more than 1 row`（1242）・`Operand should contain N column(s)`（1241） | なし（固定の文） |
+| `Lost connection to MySQL server during query`（2013） | なし（固定の文） |
+| `Query execution was interrupted, maximum statement execution time exceeded`（3024） | なし（固定の文） |
 | `Lock wait timeout exceeded; try restarting transaction` | なし（固定の文） |
 | `Deadlock found when trying to get lock; try restarting transaction` | なし（固定の文） |
 
-「なし」の形は、引用符の中に `'` があれば許可リストの外として扱う。`Table '…' doesn't exist`（1146）はデータベース名を含むので足さない。
+「なし」の形は、引用符の中に `'` があれば許可リストの外として扱う。`doesn't` は `does not` でも当てる（アプリが文言を詰め直して `does not` にしていることがある）。
 
 ### SQL の形
 
@@ -173,6 +178,34 @@ DB の例外では、値をすべて `?` にした SQL の形を別の `[code]` 
 | Telegram | `/{…}/{…}`（`sendMessage` は大文字を含むので残らない。大文字を許すと英字だけの秘密の段が残りうる） |
 | `/v1/users/42/messages` | `/v1/users/{…}/messages` |
 | `/v1/token` | `/v1/token` |
+
+### Google の API・素の Guzzle
+
+| 例外 | 文言 |
+| --- | --- |
+| `Google\Service\Exception` | `HTTP 404（Google の API。応答の本文はログ）`。URL は例外に無いので出さない。reason は件名と種類の行に出る |
+| `GuzzleHttp\Exception\BadResponseException`（`ClientException`・`ServerException`） | `HTTP 422 POST https://api.example.com/v1/{…}`。RequestException と同じく、パスは段ごとの許可リスト |
+
+どちらも文言（応答の本文の JSON）は読まない。google/apiclient・guzzle が入っていない環境では当たらない。
+
+### 主の文言に写された原因の文言
+
+アプリが `"同期に失敗: {$e->getMessage()}"` と原因の文言を詰めて投げ直すと、応答の本文が主の文言に入る。原因（previous）が上の組み立て直す例外なら、主の文言の中のその文言（全文、無ければ頭の 40 文字から後ろ）を、原因の組み立て直した文言に置き換えてから伏せる（`同期に失敗: HTTP 404（Google の API。応答の本文はログ）`）。原因の文言が 10 文字未満なら探さない。
+
+原因を previous に渡さずに文言だけを詰めた物は見分けられない（規則 1b に当たる形でなければ、ほかの規則だけが当たる）。
+
+### スケジュールのコマンドの失敗
+
+`schedule:run` が投げる素の `Exception`（`Scheduled command [...] failed with exit code [N].`）。コマンドラインは引数（`--token` の値・ファイルのパスなど）を含むので使わない。
+
+| 場合 | 文言 |
+| --- | --- |
+| artisan の次の語が名前の形（英数字と `_` `:` `-`） | `スケジュールのコマンド report:daily が終了コード 1 で終わった（引数はログ）` |
+| 名前が取れない | `スケジュールのコマンドが終了コード 2 で終わった（コマンドラインはログ）` |
+
+### 原因の行
+
+原因（previous）の行には、クラス・場所と、Details の要約（HTTP の状態・Google の reason・SQLSTATE など決まった値）だけを出す。原因が上の組み立て直す例外なら「原因の文言: 」の 1 行を足す（主の文言に同じ物が入っていれば重ねない）。形の分からない原因の文言は出さない。
 
 ### プロセスの例外
 

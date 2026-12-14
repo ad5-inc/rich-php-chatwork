@@ -46,12 +46,22 @@ final class KnownMessageTest extends PlainTestCase
         yield '切り詰め' => ['22007', 1292, 'Invalid datetime format', "Truncated incorrect DOUBLE value: 'probe-value'", "Truncated incorrect DOUBLE value: '（伏せた）'"];
         yield '列が無い' => ['42S22', 1054, 'Column not found', "Unknown column 'nme' in 'where clause'", "Unknown column 'nme' in 'where clause'"];
         yield '構文' => ['42000', 1064, 'Syntax error or access violation', "You have an error in your SQL syntax; check the manual for the right syntax to use near '= 'probe-secret'' at line 1", "You have an error in your SQL syntax; check the manual for the right syntax to use near '（伏せた）' at line 1"];
-        yield '外部キー' => ['23000', 1452, 'Integrity constraint violation', 'Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'Cannot add or update a child row: a foreign key constraint fails (（伏せた）)'];
+        yield '外部キー（名前だけ）' => ['23000', 1452, 'Integrity constraint violation', 'Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'Cannot add or update a child row: a foreign key constraint fails (`{db}`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))'];
+        yield '外部キー（名前の外がある）' => ['23000', 1452, 'Integrity constraint violation', "Cannot add or update a child row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`) probe-value')", 'Cannot add or update a child row: a foreign key constraint fails (（伏せた）)'];
         yield 'null' => ['23000', 1048, 'Integrity constraint violation', "Column 'name' cannot be null", "Column 'name' cannot be null"];
         yield '数値が範囲外' => ['22003', 1264, 'Numeric value out of range', "Out of range value for column 'score' at row 1", "Out of range value for column 'score' at row 1"];
         yield '既定値の無い列' => ['HY000', 1364, 'General error', "Field 'name' doesn't have a default value", "Field 'name' doesn't have a default value"];
         yield 'ロック待ちの時間切れ' => ['HY000', 1205, 'General error', 'Lock wait timeout exceeded; try restarting transaction', 'Lock wait timeout exceeded; try restarting transaction'];
         yield 'デッドロック' => ['40001', 1213, 'Serialization failure', 'Deadlock found when trying to get lock; try restarting transaction', 'Deadlock found when trying to get lock; try restarting transaction'];
+        yield 'サブクエリが複数行' => ['21000', 1242, 'Cardinality violation', 'Subquery returns more than 1 row', 'Subquery returns more than 1 row'];
+        yield '列の数の誤り' => ['21000', 1241, 'Cardinality violation', 'Operand should contain 1 column(s)', 'Operand should contain 1 column(s)'];
+        yield '表が無い（db の名前は {db}）' => ['42S02', 1146, 'Base table or view not found', "Table 'probe_db.employees' doesn't exist", "Table '{db}.employees' doesn't exist"];
+        yield '表が無い（does not）' => ['42S02', 1146, 'Base table or view not found', "Table 'probe_db.employees' does not exist", "Table '{db}.employees' does not exist"];
+        yield '既定値の無い列（does not）' => ['HY000', 1364, 'General error', "Field 'name' does not have a default value", "Field 'name' does not have a default value"];
+        yield '参照されている行（名前だけ）' => ['23000', 1451, 'Integrity constraint violation', 'Cannot delete or update a parent row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `scores_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))', 'Cannot delete or update a parent row: a foreign key constraint fails (`{db}`.`scores`, CONSTRAINT `scores_employee_id_foreign` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`))'];
+        yield '参照されている行（ON DELETE）' => ['23000', 1451, 'Integrity constraint violation', 'Cannot delete or update a parent row: a foreign key constraint fails (`probe_db`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`) ON DELETE CASCADE)', 'Cannot delete or update a parent row: a foreign key constraint fails (`{db}`.`scores`, CONSTRAINT `fk` FOREIGN KEY (`employee_id`) REFERENCES `employees` (`id`) ON DELETE CASCADE)'];
+        yield '問い合わせ中に切断' => ['HY000', 2013, 'General error', 'Lost connection to MySQL server during query', 'Lost connection to MySQL server during query'];
+        yield '問い合わせの時間切れ' => ['HY000', 3024, 'General error', 'Query execution was interrupted, maximum statement execution time exceeded', 'Query execution was interrupted, maximum statement execution time exceeded'];
     }
 
     #[Test]
@@ -80,7 +90,10 @@ final class KnownMessageTest extends PlainTestCase
     {
         yield '認証' => ['mysql', "SQLSTATE[HY000] [1045] Access denied for user 'probe-user'@'10.0.0.1' (using password: YES)", 'SQLSTATE[HY000] [1045] 認証に失敗（詳細はログ） (Connection: mysql)'];
         yield '名前が引けない' => ['mysql', 'SQLSTATE[HY000] [2002] php_network_getaddresses: getaddrinfo for db.internal failed: Name or service not known', 'SQLSTATE[HY000] [2002] 名前が引けない（詳細はログ） (Connection: mysql)'];
-        yield 'つながらない' => ['mysql', 'SQLSTATE[HY000] [2002] Connection refused', 'SQLSTATE[HY000] [2002] 接続できない（詳細はログ） (Connection: mysql)'];
+        yield '断られた' => ['mysql', 'SQLSTATE[HY000] [2002] Connection refused', 'SQLSTATE[HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql)'];
+        yield '時間切れ' => ['mysql', 'SQLSTATE[HY000] [2002] Connection timed out', 'SQLSTATE[HY000] [2002] 接続の時間切れ（詳細はログ） (Connection: mysql)'];
+        yield 'ソケットが無い' => ['mysql', 'SQLSTATE[HY000] [2002] No such file or directory', 'SQLSTATE[HY000] [2002] ソケットが無い（詳細はログ） (Connection: mysql)'];
+        yield 'つながらない' => ['mysql', 'SQLSTATE[HY000] [2002] probe-other', 'SQLSTATE[HY000] [2002] 接続できない（詳細はログ） (Connection: mysql)'];
         yield '切れた' => ['mysql', 'SQLSTATE[HY000] [2006] MySQL server has gone away', 'SQLSTATE[HY000] [2006] 接続が切れた（詳細はログ） (Connection: mysql)'];
         yield 'pgsql' => ['pgsql', 'SQLSTATE[08006] [7] connection to server at "db.internal" (10.0.0.1), port 5432 failed: FATAL:  password authentication failed for user "probe-user"', 'SQLSTATE[08006] [7] 接続できない（詳細はログ） (Connection: pgsql)'];
     }
@@ -119,7 +132,7 @@ final class KnownMessageTest extends PlainTestCase
 
         $this->assertSame("SQLSTATE[22001]: String data, right truncated: 1406 Data too long for column 'name' at row 1 (Connection: mysql, SQL: 下の枠)", KnownMessage::of($allowed, true));
         $this->assertSame('SQLSTATE[42000] ドライバー 1142（文言はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($other, true));
-        $this->assertSame('SQLSTATE[HY000] [2002] 接続できない（詳細はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($connection, true));
+        $this->assertSame('SQLSTATE[HY000] [2002] 接続を断られた（詳細はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($connection, true));
         $this->assertSame('（文言はログ） (Connection: mysql, SQL: 下の枠)', KnownMessage::of($notPdo, true));
     }
 
@@ -257,6 +270,39 @@ final class KnownMessageTest extends PlainTestCase
         }
 
         $this->fail('時間切れにならなかった');
+    }
+
+    #[Test]
+    public function GoogleのAPIの失敗は_状態だけを出し応答の本文を出さない(): void
+    {
+        $e = new \Google\Service\Exception('{"error":{"code":404,"message":"Resource Not Found: userKey ' . self::VALUES[4] . '"}}', 404, null, [['reason' => 'notFound']]);
+
+        $this->assertSame('HTTP 404（Google の API。応答の本文はログ）', KnownMessage::of($e));
+    }
+
+    #[Test]
+    public function 素のGuzzleの応答の失敗は_状態とメソッドとホストを出し応答の本文を出さない(): void
+    {
+        $request = new Psr7Request('POST', 'https://api.example.test/v1/customers?api_key=' . self::VALUES[4]);
+        $response = new Psr7Response(422, [], '{"error":"' . self::VALUES[5] . '"}');
+        $e = \GuzzleHttp\Exception\RequestException::create($request, $response);
+
+        $message = KnownMessage::of($e) ?? '';
+
+        $this->assertInstanceOf(\GuzzleHttp\Exception\BadResponseException::class, $e);
+        $this->assertStringStartsWith('HTTP 422 POST https://api.example.test', $message);
+        $this->assertNoValues($message);
+    }
+
+    #[Test]
+    public function スケジュールのコマンドの失敗は_名前と終了コードだけを出し引数を出さない(): void
+    {
+        $e = new \Exception("Scheduled command ['/usr/bin/php' 'artisan' sync:probe --token " . self::VALUES[4] . ' /data/' . self::VALUES[5] . '.csv] failed with exit code [1].');
+        $this->assertSame('スケジュールのコマンド sync:probe が終了コード 1 で終わった（引数はログ）', KnownMessage::of($e));
+
+        // 名前の形でない語（. を含む）は名前として出さない
+        $unnamed = new \Exception("Scheduled command ['php' 'artisan' '" . self::VALUES[2] . "'] failed with exit code [2].");
+        $this->assertSame('スケジュールのコマンドが終了コード 2 で終わった（コマンドラインはログ）', KnownMessage::of($unnamed));
     }
 
     #[Test]

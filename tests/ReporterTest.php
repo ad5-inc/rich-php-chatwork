@@ -311,13 +311,15 @@ final class ReporterTest extends TestCase
     }
 
     #[Test]
-    public function 記法を逃がす_枠の外は全部_枠の中は始まりの形だけ(): void
+    public function 記法を逃がす_枠の外は全部_枠の中はChatworkのタグの始まりだけ(): void
     {
         Context::add('request', 'GET /[toall]');
 
         $body = $this->reporter()->body($this->failWithMessage("[toall] [To:1] [/info] [/code] ['key'] [\$i] [] [TOALL]"));
 
+        // タグでない [HY000]・[rpx] は残す（ログやエラーの文言で検索が当たるように）
         $this->assertStringContainsString("[code]［toall] ［To:1] ［/info] ［/code] ['key'] [\$i] [] ［TOALL][/code]", $body);
+        $this->assertSame('SQLSTATE[HY000] [rpx] ［Title] ［hr] ［piconname:1]', \Ad5\RichPhpChatwork\Text::escape('SQLSTATE[HY000] [rpx] [Title] [hr] [piconname:1]', true));
         $this->assertStringContainsString("リクエスト: GET /［toall］\n", $body);
         $this->assertSame(1, substr_count($body, '[/info]'));
     }
@@ -412,7 +414,7 @@ final class ReporterTest extends TestCase
         $this->reporter()->report($e);
 
         $this->assertCount(2, $this->transport->sent);
-        $this->assertStringContainsString("同じ例外: 11/10 14:02 から、送らずに 3 回（送れなかった分を含む）\n", $this->transport->sent[1]['body']);
+        $this->assertStringContainsString("同じ例外: 11/10 14:02 から、もう 3 回起きた（送れなかった分を含む。送っていない）\n", $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -426,7 +428,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 09:00:01'));
         $this->reporter()->report($e);
 
-        $this->assertStringContainsString("同じ例外: 前の知らせ（08:00）の後の 1 時間に、送らずに 1 回\n", $this->transport->sent[1]['body']);
+        $this->assertStringContainsString("同じ例外: 08:00 の知らせの直後（1 時間）にもう 1 回起きた（送っていない）\n", $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -441,8 +443,8 @@ final class ReporterTest extends TestCase
         $this->otherProcess()->report($e);
 
         $this->assertCount(2, $this->transport->sent);
-        $this->assertStringContainsString('同じ例外: 前の知らせ（', $this->transport->sent[1]['body']);
-        $this->assertStringContainsString('送らずに 1 回', $this->transport->sent[1]['body']);
+        $this->assertStringContainsString('の知らせの直後（60 秒）', $this->transport->sent[1]['body']);
+        $this->assertStringContainsString('もう 1 回起きた（送っていない）', $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -476,6 +478,22 @@ final class ReporterTest extends TestCase
     }
 
     #[Test]
+    public function 省略できる引数のルートのテンプレートを_問い合わせと読まない(): void
+    {
+        $this->runningOverHttp();
+        $request = \Illuminate\Http\Request::create('/files/a/b?token=probe-secret', 'GET');
+        $this->app?->instance('request', $request);
+        $route = new \Illuminate\Routing\Route('GET', 'files/{file?}/{any?}', static fn (): null => null);
+        $request->setRouteResolver(static fn (): \Illuminate\Routing\Route => $route);
+
+        $body = $this->reporter()->body(new RuntimeException('probe'));
+
+        // 前後のコードの枠にはこの試験の行が出るので、行の頭（か枠の閉じの直後）から見る
+        $this->assertMatchesRegularExpression('/(?:^|\])リクエスト: GET \/files\/\{file\?\}\/\{any\?\} ／ 利用者: 未ログイン$/mu', $body);
+        $this->assertStringNotContainsString('probe-secret', $body);
+    }
+
+    #[Test]
     public function 件名と利用者はアプリが決められる(): void
     {
         config(['rich-chatwork.title' => '{app}:']);
@@ -495,7 +513,7 @@ final class ReporterTest extends TestCase
         $transport = $this->app?->make(\Ad5\RichPhpChatwork\Transport::class);
         $this->assertInstanceOf(PhpChatworkTransport::class, $transport);
         $this->assertSame(180.0, new \ReflectionProperty($transport, 'timeout')->getValue($transport));
-        $this->assertSame(require dirname(__DIR__) . '/config/rich-chatwork.php', ['access_token' => null, 'room_id' => null, 'notice_room_id' => null, 'app_name' => null]);
+        $this->assertSame(require dirname(__DIR__) . '/config/rich-chatwork.php', ['access_token' => null, 'room_id' => null, 'notice_room_id' => null, 'app_name' => null, 'release' => null]);
     }
 
     #[Test]
@@ -563,7 +581,7 @@ final class ReporterTest extends TestCase
         $this->reporter()->notice('ログインの失敗が多い', ['同じ ID で 22 回'], 'signin:probe');
 
         $this->assertCount(3, $this->transport->sent);
-        $this->assertStringEndsWith("同じ ID で 22 回\n同じ知らせ: 前の知らせ（10:00）の後の 1 時間に、送らずに 1 回\nrich-php-chatwork 0.6.1[/info]", $this->transport->sent[2]['body']);
+        $this->assertStringEndsWith("同じ ID で 22 回\n同じ知らせ: 10:00 の知らせの直後（1 時間）にもう 1 回起きた（送っていない）\nrich-php-chatwork 0.6.1[/info]", $this->transport->sent[2]['body']);
     }
 
     #[Test]
@@ -695,7 +713,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 05:03:30', new \DateTimeZone('UTC')));
         $this->reporter()->report($e);
 
-        $this->assertStringContainsString('同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 1 回', $this->transport->sent[1]['body']);
+        $this->assertStringContainsString('同じ例外: 14:02 の知らせの直後（60 秒）にもう 1 回起きた（送っていない）', $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -758,7 +776,7 @@ final class ReporterTest extends TestCase
         $this->reporter()->report($e);
 
         $this->assertCount(2, $this->transport->sent);
-        $this->assertStringContainsString('同じ例外: 10:00 から、送らずに 3 回（送れなかった分を含む）', $this->transport->sent[1]['body'], '前の知らせの後の窓と取り違えない言い方');
+        $this->assertStringContainsString('同じ例外: 10:00 から、もう 3 回起きた（送れなかった分を含む。送っていない）', $this->transport->sent[1]['body'], '前の知らせの後の窓と取り違えない言い方');
         $index = array_search('例外を Chatwork に送れなかった', $logged->messages, true);
         $this->assertIsInt($index);
         $failure = $logged->contexts[$index]['exception'] ?? null;
@@ -849,7 +867,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 14:06:00'));
         $this->reporter()->report($e);
 
-        $this->assertStringContainsString("同じ例外: 前の知らせ（14:02）の後の 60 秒に、送らずに 2 回。上限で送らなかった 3 回（14:05 から）\n", (end($this->transport->sent) ?: ['body' => ''])['body']);
+        $this->assertStringContainsString("同じ例外: 14:02 の知らせの直後（60 秒）にもう 2 回起きた（送っていない）。上限で送らなかった 3 回（14:05 から）\n", (end($this->transport->sent) ?: ['body' => ''])['body']);
     }
 
     #[Test]
@@ -1052,7 +1070,7 @@ final class ReporterTest extends TestCase
         $this->travelTo(new \DateTimeImmutable('2026-11-11 10:01:01'));
         $reporter->report($e);
 
-        $this->assertSame('[info][title]Probe（production）RuntimeException: 知らせを組み立てられなかった[/title]Request ID: req-1（中身はログをこの番号で引く）' . "\n" . '同じ例外: 前の知らせ（10:00）の後の 60 秒に、送らずに 1 回' . "\n" . 'rich-php-chatwork 0.6.1[/info]', $this->transport->sent[1]['body']);
+        $this->assertSame('[info][title]Probe（production）RuntimeException: 知らせを組み立てられなかった[/title]Request ID: req-1（中身はログをこの番号で引く）' . "\n" . '同じ例外: 10:00 の知らせの直後（60 秒）にもう 1 回起きた（送っていない）' . "\n" . 'rich-php-chatwork 0.6.1[/info]', $this->transport->sent[1]['body']);
     }
 
     #[Test]
@@ -1379,6 +1397,200 @@ final class ReporterTest extends TestCase
     private function queryWith(\PDOException $pdo): \Illuminate\Database\QueryException
     {
         return new \Illuminate\Database\QueryException('mysql', 'select * from `users`', [], $pdo, ['driver' => 'mysql']);
+    }
+
+    #[Test]
+    public function 主の文言に原因の応答が写されていたら_原因の組み立てた文言に置き換える(): void
+    {
+        $body = '{"error":{"code":404,"message":"Resource Not Found: userKey probe-person"}}';
+        $google = new \Google\Service\Exception($body, 404, null, [['reason' => 'notFound']]);
+        $e = new RuntimeException('同期に失敗: ' . $body, 0, $google);
+
+        $this->reporter()->report($e);
+
+        // 前後のコードの枠にはこの試験の行（偽の値を含む）が出るので、文言の枠だけを見る
+        $sent = preg_match('/\[code\](.*?)\[\/code\]/su', $this->transport->sent[0]['body'] ?? '', $match) === 1 ? $match[1] : '';
+        $this->assertStringContainsString('同期に失敗: HTTP 404（Google の API。応答の本文はログ）', $sent);
+        $this->assertStringNotContainsString('probe-person', $sent);
+    }
+
+    #[Test]
+    public function 原因の文言の頭だけが写されていても_そこから後ろを置き換える(): void
+    {
+        $body = '{"error":{"code":403,"message":"The caller does not have permission probe-person and more text here"}}';
+        $google = new \Google\Service\Exception($body, 403, null, [['reason' => 'forbidden']]);
+        $e = new RuntimeException('同期に失敗: ' . mb_substr($body, 0, 60) . '...', 0, $google);
+
+        $this->reporter()->report($e);
+
+        // 前後のコードの枠にはこの試験の行（偽の値を含む）が出るので、文言の枠だけを見る
+        $sent = preg_match('/\[code\](.*?)\[\/code\]/su', $this->transport->sent[0]['body'] ?? '', $match) === 1 ? $match[1] : '';
+        $this->assertStringContainsString('同期に失敗: HTTP 403（Google の API。応答の本文はログ）', $sent);
+        $this->assertStringNotContainsString('probe-person', $sent);
+    }
+
+    #[Test]
+    public function スケジュールの失敗は_コマンドごとに間引き_既定で1時間に1回だけ送る(): void
+    {
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->reporter()->report($this->scheduleFailure('sync:probe-b'));
+        $this->assertCount(2, $this->transport->sent);
+
+        // 毎分のスケジュールが 60 秒の窓をすり抜けない
+        $this->travel(61)->seconds();
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->assertCount(2, $this->transport->sent);
+
+        $this->travel(3600)->seconds();
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->assertCount(3, $this->transport->sent);
+    }
+
+    #[Test]
+    public function スケジュールの失敗の窓は設定で替えられる(): void
+    {
+        config(['rich-chatwork.schedule_throttle_seconds' => 120]);
+
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->travel(121)->seconds();
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+
+        $this->assertCount(2, $this->transport->sent);
+    }
+
+    #[Test]
+    public function スケジュールの失敗は_アプリの行を指さず子のログの引き方を書く(): void
+    {
+        $this->reporter()->report($this->scheduleFailure('report:daily'));
+
+        $body = $this->transport->sent[0]['body'] ?? '';
+        $this->assertStringContainsString('Exception: report:daily・スケジュール・終了コード 1[/title]', $body);
+        $this->assertStringContainsString('アプリの行: 無し（スケジュールの子プロセス）', $body);
+        $this->assertMatchesRegularExpression('/子の例外は別の知らせか、子のログを report:daily と \d{1,2}\/\d{1,2} \d{2}:\d{2} 前後で引く/u', $body);
+        $this->assertStringNotContainsString('probe-secret', $body);
+        // 前後のコードの枠を出さない（スケジュールを回した側の行で、原因ではない）
+        $this->assertStringNotContainsString('> ', $body);
+    }
+
+    #[Test]
+    public function 原因の行に原因の要約と組み立てた文言を添え_主に要約が無ければ件名を原因の要約で埋める(): void
+    {
+        $google = new \Google\Service\Exception('{"error":{"message":"probe-person"}}', 404, null, [['reason' => 'notFound']]);
+        $e = new RuntimeException('同期に失敗', 0, $google);
+        $summary = \Ad5\RichPhpChatwork\Details::of($google)->summary ?? $this->fail('要約が無い');
+
+        $this->reporter()->report($e);
+
+        $body = $this->transport->sent[0]['body'] ?? '';
+        $this->assertStringContainsString("RuntimeException: 原因 {$summary}[/title]", $body);
+        $this->assertMatchesRegularExpression('/(?:^|\])原因: Google\\\\Service\\\\Exception（[^）]+）・' . preg_quote($summary, '/') . '$/mu', $body);
+        $this->assertStringContainsString("\n原因の文言: HTTP 404（Google の API。応答の本文はログ）\n", $body);
+    }
+
+    #[Test]
+    public function 原因の組み立てた文言が主の文言に入っていれば_原因の文言の行を重ねない(): void
+    {
+        $body = '{"error":{"code":404,"message":"Resource Not Found: userKey probe-person"}}';
+        $google = new \Google\Service\Exception($body, 404, null, [['reason' => 'notFound']]);
+
+        $this->reporter()->report(new RuntimeException('同期に失敗: ' . $body, 0, $google));
+
+        // 前後のコードの枠（この試験の行が出る）は外して見る
+        $sent = preg_replace('/\[code\] {1,2}\d+ \|.*?\[\/code\]/su', '', $this->transport->sent[0]['body'] ?? '') ?? '';
+        $this->assertStringContainsString('原因: Google', $sent);
+        $this->assertStringNotContainsString('原因の文言:', $sent);
+    }
+
+    #[Test]
+    public function ログの置き場の案内を設定すると_RequestIDの次の行に書く(): void
+    {
+        config(['rich-chatwork.log_hint' => 'storage/logs/laravel-{日付}.log を Request ID で grep（14 日で消える）']);
+
+        $body = $this->reporter()->body(new RuntimeException('probe'));
+
+        $this->assertStringContainsString("Request ID: req-1（中身はログをこの番号で引く）\nログ: storage/logs/laravel-{日付}.log を Request ID で grep（14 日で消える）\n", $body);
+    }
+
+    #[Test]
+    public function 知らせの件名も伏せる(): void
+    {
+        $this->reporter()->notice('取り込みの失敗 probe@example.test', ['3 件が失敗'], 'title-redact');
+
+        $body = $this->transport->sent[0]['body'] ?? '';
+        $this->assertStringContainsString('知らせ: 取り込みの失敗 （伏せた）[/title]', $body);
+        $this->assertStringNotContainsString('probe@example.test', $body);
+    }
+
+    #[Test]
+    public function アプリの版を設定すると_最後の行に添える_形の合わない値は出さない(): void
+    {
+        config(['rich-chatwork.release' => 'v2026.12.14-1']);
+        $this->assertStringEndsWith("アプリ v2026.12.14-1 ／ rich-php-chatwork 0.6.1[/info]", $this->reporter()->body(new RuntimeException('probe')));
+
+        config(['rich-chatwork.release' => 'probe value; rm']);
+        $body = $this->reporter()->body(new RuntimeException('probe'));
+        // 最後の枠の閉じの後ろだけを見る（前後のコードの枠にはこの試験の行が出る）
+        $this->assertSame('[/code]rich-php-chatwork 0.6.1[/info]', substr($body, (int) strrpos($body, '[/code]')));
+    }
+
+    #[Test]
+    public function 応答を待つ間の時間切れでは_届いている事があるので間引きの印を残す(): void
+    {
+        $request = new \GuzzleHttp\Psr7\Request('POST', 'https://api.chatwork.com/v2/rooms/12345/messages');
+        // 接続した後、応答の頭を受ける前に切れた（Chatwork は受けて書き込んでいる事がある）
+        $this->transport->throw = new \GuzzleHttp\Exception\NetworkTimeoutException('cURL error 28: Operation timed out', $request);
+        $e = $this->failWith(self::SECRET);
+        $this->reporter()->report($e);
+
+        $this->transport->throw = null;
+        $this->reporter()->report($e);
+
+        $this->assertCount(0, $this->transport->sent, '同じ窓のうちは送り直さない（二重に届かない）');
+    }
+
+    #[Test]
+    public function 接続の時間切れでは_届いていないので間引きの印を消して送り直す(): void
+    {
+        $request = new \GuzzleHttp\Psr7\Request('POST', 'https://api.chatwork.com/v2/rooms/12345/messages');
+        $this->transport->throw = new \GuzzleHttp\Exception\ConnectTimeoutException('cURL error 28: Connection timed out', $request);
+        $e = $this->failWith(self::SECRET);
+        $this->reporter()->report($e);
+
+        $this->transport->throw = null;
+        $this->reporter()->report($e);
+
+        $this->assertCount(1, $this->transport->sent);
+    }
+
+    #[Test]
+    public function 形の分からない原因の生の文言は_原因の行にも原因の文言の行にも出さない(): void
+    {
+        $cause = new \DomainException('{"name":"probe-person","address":"probe-address","note":"probe-json-value"}');
+        $this->reporter()->report(new RuntimeException('同期に失敗', 0, $cause));
+
+        // 前後のコードの枠（この試験の行が出る）は外して見る
+        $sent = preg_replace('/\[code\] {1,2}\d+ \|.*?\[\/code\]/su', '', $this->transport->sent[0]['body'] ?? '') ?? '';
+        $this->assertStringContainsString('原因: DomainException', $sent);
+        $this->assertStringNotContainsString('原因の文言:', $sent);
+        foreach (['probe-person', 'probe-address', 'probe-json-value'] as $value) {
+            $this->assertStringNotContainsString($value, $sent);
+        }
+    }
+
+    #[Test]
+    public function 主に要約があれば_件名は主の要約のまま(): void
+    {
+        $google = new \Google\Service\Exception('{}', 404, null, [['reason' => 'notFound']]);
+        $pdo = new \PDOException('SQLSTATE[HY000] [2006] MySQL server has gone away', 0, $google);
+
+        $this->reporter()->report(new \Illuminate\Database\QueryException('mysql', 'select 1', [], $pdo));
+
+        $this->assertStringContainsString('QueryException: 接続が切れた', $this->transport->sent[0]['body'] ?? '');
+    }
+
+    private function scheduleFailure(string $command): \Exception
+    {
+        return new \Exception("Scheduled command ['/usr/bin/php' 'artisan' {$command} --token probe-secret] failed with exit code [1].");
     }
 
     private function failWithMessage(string $message): RuntimeException

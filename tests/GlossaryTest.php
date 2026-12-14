@@ -37,6 +37,14 @@ final class GlossaryTest extends PlainTestCase
     }
 
     #[Test]
+    public function サブクエリの行と列の数の誤りを言い分ける(): void
+    {
+        $this->assertSame('サブクエリが複数行', Glossary::database('21000', 1242, true)['short'] ?? null);
+        $this->assertSame('列の数の誤り', Glossary::database('21000', 1241, true)['short'] ?? null);
+        $this->assertSame('行か列の数の誤り', Glossary::database('21000', 9999, true)['short'] ?? null);
+    }
+
+    #[Test]
     public function 番号が表に無ければ_SQLSTATEの表を完全一致で引く(): void
     {
         $this->assertSame(['short' => '制約に反した', 'explanation' => '一意・外部キー・NOT NULL などの制約に反した（どれかは番号を見る）'], Glossary::database('23000', 9999, true));
