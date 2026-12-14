@@ -635,7 +635,15 @@ final class Reporter
         $field = static fn (string $id): string => Text::field($id, false, null, self::ID_WIDTH);
 
         if ($job === null) {
-            return [$current === null ? 'Request ID: （無し）' : 'Request ID: ' . $field($current) . '（中身はログをこの番号で引く）'];
+            if ($current === null) {
+                // 番号が無いときは、ログを引く手がかり（時刻とコマンドの名前）を書く
+                $command = $this->context('command');
+                $name = $command === null ? '' : (preg_split('/\s+/', trim($command))[0] ?? '');
+
+                return ['Request ID: （無し）。ログは ' . $this->now('n/j H:i:s') . ' 前後' . ($name === '' ? '' : 'を ' . $field($name) . ' ') . 'で引く'];
+            }
+
+            return ['Request ID: ' . $field($current) . '（中身はログをこの番号で引く）'];
         }
         if ($job['sync'] && $current !== null && $current !== $job['id']) {
             return ['Request ID: ' . $field($job['id']) . '（ジョブの中のログ）', '発端の Request ID: ' . $field($current) . '（例外の記録はこの番号）'];

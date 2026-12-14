@@ -152,9 +152,27 @@ final class JobEntrance
         $this->finished($job);
     }
 
-    public function commandStarting(): void
+    /**
+     * CommandStarting。一番外のコマンドのとき、Context にコマンドの名前と Request ID が無ければ補う（使う側が入れた値は替えない）。
+     * Laravel は Context をログの記録に添えるので、知らせの Request ID でログを引ける。名前は名前の形のときだけ入れる
+     *
+     * @param bool $console アプリがコンソールで動いているか（HTTP の中の Artisan::call では補わない）
+     */
+    public function commandStarting(?string $command = null, bool $console = false): void
     {
         $this->commands++;
+        if (! $console || $this->commands !== 1) {
+            return;
+        }
+
+        $commandKey = $this->config->get('rich-chatwork.context.command');
+        $commandKey = is_string($commandKey) && $commandKey !== '' ? $commandKey : 'command';
+        if (! Context::has($commandKey) && is_string($command) && preg_match(Details::COMMAND, $command) === 1) {
+            Context::add($commandKey, $command);
+        }
+        if (! Context::has($this->key())) {
+            Context::add($this->key(), (string) Str::uuid());
+        }
     }
 
     /**
