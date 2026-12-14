@@ -292,6 +292,17 @@ final class KnownMessageTest extends PlainTestCase
     }
 
     #[Test]
+    public function スケジュールのコマンドの失敗は_名前と終了コードだけを出し引数を出さない(): void
+    {
+        $e = new \Exception("Scheduled command ['/usr/bin/php' 'artisan' sync:probe --token " . self::VALUES[4] . ' /data/' . self::VALUES[5] . '.csv] failed with exit code [1].');
+        $this->assertSame('スケジュールのコマンド sync:probe が終了コード 1 で終わった（引数はログ）', KnownMessage::of($e));
+
+        // 名前の形でない語（. を含む）は名前として出さない
+        $unnamed = new \Exception("Scheduled command ['php' 'artisan' '" . self::VALUES[2] . "'] failed with exit code [2].");
+        $this->assertSame('スケジュールのコマンドが終了コード 2 で終わった（コマンドラインはログ）', KnownMessage::of($unnamed));
+    }
+
+    #[Test]
     public function ほかの例外は組み立てない(): void
     {
         $this->assertNull(KnownMessage::of(new RuntimeException('probe')));

@@ -119,7 +119,7 @@ final class Reporter
                 $compose = fn (array $extra): string => $this->minimal($e, $extra);
             }
 
-            $seconds = Settings::positive($this->config, 'throttle_seconds', 60);
+            $seconds = $this->window($e);
             $this->deliver($token, $room, $key, $seconds, $compose, fn (array $extra): string => $this->oversized($e, $extra), '同じ例外', $name);
         } catch (Throwable $sendError) {
             $this->logFailure('例外を Chatwork に送れなかった', $sendError, $e);
@@ -190,6 +190,12 @@ final class Reporter
         [$state, $driver] = $main instanceof QueryException ? Details::sqlState($main) : [null, null];
         $disconnected = Details::isOutage($state, $driver);
 
+        // スケジュールの失敗はどのコマンドでも投げる場所（artisan・schedule:run）が同じなので、コマンドの名前と要約で分ける
+        $scheduled = Details::scheduled($main);
+        if ($scheduled !== null) {
+            return 'rich-chatwork:' . sha1('schedule|' . ($scheduled['name'] ?? '') . '|' . (Details::of($main)->summary ?? ''));
+        }
+
         $line = $this->source->appLine($main, null);
         $where = match (true) {
             $disconnected => '',
@@ -198,6 +204,21 @@ final class Reporter
         };
 
         return 'rich-chatwork:' . sha1($where . '|' . $main::class . '|' . ($state ?? ''));
+    }
+
+    /**
+     * 同じ例外を間引く秒数。スケジュールの失敗は毎分のスケジュールが短い窓をすり抜けて送り続けるので、別の長い窓（既定 1 時間）にする
+     */
+    private function window(Throwable $e): int
+    {
+        $seconds = Settings::positive($this->config, 'throttle_seconds', 60);
+        try {
+            $scheduled = Details::scheduled(Chain::of($e, $this->wrappers())->main) !== null;
+        } catch (Throwable) {
+            return $seconds;
+        }
+
+        return $scheduled ? Settings::positive($this->config, 'schedule_throttle_seconds', 3600) : $seconds;
     }
 
     /**
@@ -388,6 +409,11 @@ final class Reporter
         $kind = Details::of($main);
         $view = $chain->view($this->source);
         $appLine = $this->source->appLine($main, $view);
+        // スケジュールの失敗の投げた場所は schedule:run の側（artisan）で、原因は子のプロセスの中にある。前後のコードも出さない
+        $scheduled = Details::scheduled($main);
+        if ($scheduled !== null) {
+            $appLine = new AppLine(null, null, '無し（スケジュールの子プロセス）');
+        }
         $body = new Body();
 
         $shape = $main instanceof QueryException ? SqlShape::of($main) : null;
@@ -419,6 +445,9 @@ final class Reporter
         }
 
         $body->text(Text::field('アプリの行: ' . $appLine->text, false, null, self::LINE_WIDTH));
+        if ($scheduled !== null) {
+            $body->text(Text::field('子の例外は別の知らせか、子のログを ' . ($scheduled['name'] ?? 'コマンドの名前') . ' と ' . $this->now('n/j H:i') . ' 前後で引く', false, null, self::LINE_WIDTH));
+        }
         $snippet = $appLine->file !== null && $appLine->line !== null && $this->snippetAllowed($appLine->file)
             ? new Snippet($this->source, $redactor)->at($appLine->file, $appLine->line)
             : null;
@@ -655,6 +684,13 @@ final class Reporter
     /**
      * アプリのタイムゾーンの時刻。当日でなければ日付を付ける
      */
+    private function now(string $format): string
+    {
+        $timezone = $this->config->get('app.timezone');
+
+        return Carbon::now(is_string($timezone) && $timezone !== '' ? $timezone : date_default_timezone_get())->format($format);
+    }
+
     private function clock(int $timestamp): string
     {
         $timezone = $this->config->get('app.timezone');

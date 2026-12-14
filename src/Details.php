@@ -321,21 +321,40 @@ final class Details
      */
     private static function schedule(Exception $e): Kind
     {
-        if (preg_match(self::SCHEDULE, $e->getMessage(), $match) !== 1) {
+        $scheduled = self::scheduled($e);
+        if ($scheduled === null) {
             return new Kind(null, []);
+        }
+
+        ['name' => $name, 'exit' => $code] = $scheduled;
+        $exit = self::item('終了コード', (string) $code, true);
+        $explanation = Glossary::exitCode($code)['explanation'] ?? null;
+
+        // 件名は後ろから切るので名前を先に置く。終了コードの言葉（失敗を返した・強制終了など）は説明の行に出る
+        if ($name === null) {
+            return new Kind(self::join('スケジュールのコマンドの失敗', "終了コード {$code}"), [$exit], $explanation);
+        }
+
+        return new Kind(self::join($name, 'スケジュール', "終了コード {$code}"), [self::item('スケジュールのコマンド', $name, true), $exit], $explanation);
+    }
+
+    /**
+     * スケジュールのコマンドの失敗（Laravel の schedule:run が投げる素の Exception）なら、コマンドの名前（名前の形のときだけ）と終了コード。
+     * コマンドラインは「'/path/to/php' 'artisan' report:daily --option」の形で、artisan の次の語だけを取る（引数は値を含みうるので取らない）
+     *
+     * @return array{name: ?string, exit: int}|null
+     */
+    public static function scheduled(Throwable $e): ?array
+    {
+        if ($e::class !== Exception::class || preg_match(self::SCHEDULE, $e->getMessage(), $match) !== 1) {
+            return null;
         }
 
         $words = array_map(static fn (string $word): string => trim($word, "'\""), preg_split('/\s+/', $match[1]) ?: []);
         $artisan = array_find_key($words, static fn (string $word): bool => $word === 'artisan' || str_ends_with($word, '/artisan'));
         $name = is_int($artisan) ? ($words[$artisan + 1] ?? null) : null;
-        $exit = self::item('終了コード', $match[2], true);
-        $term = Glossary::exitCode((int) $match[2]);
 
-        if (! is_string($name) || preg_match(self::COMMAND, $name) !== 1) {
-            return new Kind(self::join('スケジュールのコマンドの失敗', $term['short'] ?? null, "終了コード {$match[2]}"), [$exit], $term['explanation'] ?? null);
-        }
-
-        return new Kind(self::join("スケジュール {$name}", $term['short'] ?? null, "終了コード {$match[2]}"), [self::item('スケジュールのコマンド', $name, true), $exit], $term['explanation'] ?? null);
+        return ['name' => is_string($name) && preg_match(self::COMMAND, $name) === 1 ? $name : null, 'exit' => (int) $match[2]];
     }
 
     /**

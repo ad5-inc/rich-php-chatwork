@@ -1411,6 +1411,54 @@ final class ReporterTest extends TestCase
         $this->assertStringNotContainsString('probe-person', $sent);
     }
 
+    #[Test]
+    public function スケジュールの失敗は_コマンドごとに間引き_既定で1時間に1回だけ送る(): void
+    {
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->reporter()->report($this->scheduleFailure('sync:probe-b'));
+        $this->assertCount(2, $this->transport->sent);
+
+        // 毎分のスケジュールが 60 秒の窓をすり抜けない
+        $this->travel(61)->seconds();
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->assertCount(2, $this->transport->sent);
+
+        $this->travel(3600)->seconds();
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->assertCount(3, $this->transport->sent);
+    }
+
+    #[Test]
+    public function スケジュールの失敗の窓は設定で替えられる(): void
+    {
+        config(['rich-chatwork.schedule_throttle_seconds' => 120]);
+
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+        $this->travel(121)->seconds();
+        $this->reporter()->report($this->scheduleFailure('sync:probe-a'));
+
+        $this->assertCount(2, $this->transport->sent);
+    }
+
+    #[Test]
+    public function スケジュールの失敗は_アプリの行を指さず子のログの引き方を書く(): void
+    {
+        $this->reporter()->report($this->scheduleFailure('report:daily'));
+
+        $body = $this->transport->sent[0]['body'] ?? '';
+        $this->assertStringContainsString('Exception: report:daily・スケジュール・終了コード 1[/title]', $body);
+        $this->assertStringContainsString('アプリの行: 無し（スケジュールの子プロセス）', $body);
+        $this->assertMatchesRegularExpression('/子の例外は別の知らせか、子のログを report:daily と \d{1,2}\/\d{1,2} \d{2}:\d{2} 前後で引く/u', $body);
+        $this->assertStringNotContainsString('probe-secret', $body);
+        // 前後のコードの枠を出さない（スケジュールを回した側の行で、原因ではない）
+        $this->assertStringNotContainsString('> ', $body);
+    }
+
+    private function scheduleFailure(string $command): \Exception
+    {
+        return new \Exception("Scheduled command ['/usr/bin/php' 'artisan' {$command} --token probe-secret] failed with exit code [1].");
+    }
+
     private function failWithMessage(string $message): RuntimeException
     {
         return new RuntimeException($message);

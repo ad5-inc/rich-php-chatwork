@@ -117,15 +117,18 @@ final class DetailsTest extends TestCase
     }
 
     #[Test]
-    public function スケジュールのコマンドの失敗は_件名に名前と終了コードを出し_文言の引数のメールは伏せる(): void
+    public function スケジュールのコマンドの失敗は_件名に名前を先に出し_文言は組み立て直して引数を出さない(): void
     {
-        $e = $this->plain("Scheduled command ['/home/deploy/php' 'artisan' report:daily --mail=taro@example.com] failed with exit code [1].");
+        $e = $this->plain("Scheduled command ['/home/deploy/php' 'artisan' report:daily --mail=taro@example.com --token probe-secret /data/probe-file.csv] failed with exit code [1].");
 
         $this->assertSame(['スケジュールのコマンド: report:daily', '終了コード: 1'], Details::lines($e));
-        $this->assertSame('スケジュール report:daily・失敗を返した・終了コード 1', Details::of($e)->summary);
+        // 件名は後ろから切るので、名前を先に置く（長いアプリ名でもコマンド名が切れない）
+        $this->assertSame('report:daily・スケジュール・終了コード 1', Details::of($e)->summary);
         $body = $this->app?->make(Reporter::class)->body($e) ?? '';
-        $this->assertStringContainsString("[code]Scheduled command ['/home/deploy/php' 'artisan' report:daily --mail=（伏せた）] failed with exit code [1].[/code]", $body);
+        $this->assertStringContainsString('[code]スケジュールのコマンド report:daily が終了コード 1 で終わった（引数はログ）[/code]', $body);
         $this->assertStringNotContainsString('taro@example.com', $body);
+        $this->assertStringNotContainsString('probe-secret', $body);
+        $this->assertStringNotContainsString('probe-file', $body);
     }
 
     #[Test]
@@ -134,7 +137,7 @@ final class DetailsTest extends TestCase
         $e = $this->plain("Scheduled command ['php' 'artisan' 'taro@example.com'] failed with exit code [2].");
 
         $this->assertSame(['終了コード: 2'], Details::lines($e));
-        $this->assertSame('スケジュールのコマンドの失敗・使い方の誤り・終了コード 2', Details::of($e)->summary);
+        $this->assertSame('スケジュールのコマンドの失敗・終了コード 2', Details::of($e)->summary);
     }
 
     #[Test]
@@ -281,9 +284,9 @@ final class DetailsTest extends TestCase
     {
         $kind = Details::of($this->plain("Scheduled command ['php' 'artisan' report:daily] failed with exit code [137]."));
 
-        $this->assertSame('スケジュール report:daily・強制終了（SIGKILL）・終了コード 137', $kind->summary);
+        $this->assertSame('report:daily・スケジュール・終了コード 137', $kind->summary);
         $this->assertSame('外から強制終了された（メモリ不足で OS が止めた場合を含む）', $kind->explanation);
-        $this->assertSame('スケジュール report:daily・シグナル 3・終了コード 131', Details::of($this->plain("Scheduled command ['php' 'artisan' report:daily] failed with exit code [131]."))->summary);
+        $this->assertSame('report:daily・スケジュール・終了コード 131', Details::of($this->plain("Scheduled command ['php' 'artisan' report:daily] failed with exit code [131]."))->summary);
     }
 
     #[Test]

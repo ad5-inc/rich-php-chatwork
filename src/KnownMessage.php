@@ -46,6 +46,7 @@ final class KnownMessage
                 $e instanceof ConnectionException => self::connection($e),
                 // google/apiclient と guzzle は入っていない環境もある（instanceof は無いクラスでも false になる）
                 $e instanceof GoogleServiceException => self::google($e),
+                Details::scheduled($e) !== null => self::schedule(Details::scheduled($e)),
                 $e instanceof BadResponseException => self::badResponse($e),
                 default => ProcessFailure::of($e)?->message,
             };
@@ -108,6 +109,20 @@ final class KnownMessage
         }
 
         return "HTTP {$status} {$method} {$origin}" . UrlPath::redact($uri->getPath());
+    }
+
+    /**
+     * スケジュールのコマンドの失敗。コマンドラインの引数（--token の値・ファイルのパスなど）は出さない
+     *
+     * @param array{name: ?string, exit: int}|null $scheduled
+     */
+    private static function schedule(?array $scheduled): string
+    {
+        return match (true) {
+            $scheduled === null => self::FAILED,
+            $scheduled['name'] === null => "スケジュールのコマンドが終了コード {$scheduled['exit']} で終わった（コマンドラインはログ）",
+            default => "スケジュールのコマンド {$scheduled['name']} が終了コード {$scheduled['exit']} で終わった（引数はログ）",
+        };
     }
 
     /**
