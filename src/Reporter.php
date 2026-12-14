@@ -207,6 +207,20 @@ final class Reporter
     }
 
     /**
+     * 送る処理の例外が、接続した後の時間切れ（届いている事がある）か。このクラスが無い版の Guzzle（時間切れを ConnectException だけで投げる物）では当たらず、印を消して送り直す（二重に届きうる。README に書いた）
+     */
+    private static function mayHaveArrived(Throwable $sendError): bool
+    {
+        for ($e = $sendError, $depth = 0; $e !== null && $depth < 5; $e = $e->getPrevious(), $depth++) {
+            if ($e instanceof \GuzzleHttp\Exception\NetworkTimeoutException || $e instanceof \GuzzleHttp\Exception\ResponseTimeoutException) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * 同じ例外を間引く秒数。スケジュールの失敗は毎分のスケジュールが短い窓をすり抜けて送り続けるので、別の長い窓（既定 1 時間）にする
      */
     private function window(Throwable $e): int
@@ -261,6 +275,12 @@ final class Reporter
             }
             $this->transport->send($token, $room, $body);
         } catch (Throwable $sendError) {
+            // 接続した後の時間切れは、Chatwork が受けて書き込んでいる事がある。印を消すと次の回に同じ知らせが二重に届くので、送ったとみなす
+            if (self::mayHaveArrived($sendError)) {
+                $this->throttle->sent($key);
+
+                throw $sendError;
+            }
             $this->throttle->release($key, $state, true);
             $this->throttle->restoreOverflow($overflow);
 

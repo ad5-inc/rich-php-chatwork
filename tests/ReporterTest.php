@@ -1500,6 +1500,35 @@ final class ReporterTest extends TestCase
     }
 
     #[Test]
+    public function 応答を待つ間の時間切れでは_届いている事があるので間引きの印を残す(): void
+    {
+        $request = new \GuzzleHttp\Psr7\Request('POST', 'https://api.chatwork.com/v2/rooms/12345/messages');
+        // 接続した後、応答の頭を受ける前に切れた（Chatwork は受けて書き込んでいる事がある）
+        $this->transport->throw = new \GuzzleHttp\Exception\NetworkTimeoutException('cURL error 28: Operation timed out', $request);
+        $e = $this->failWith(self::SECRET);
+        $this->reporter()->report($e);
+
+        $this->transport->throw = null;
+        $this->reporter()->report($e);
+
+        $this->assertCount(0, $this->transport->sent, '同じ窓のうちは送り直さない（二重に届かない）');
+    }
+
+    #[Test]
+    public function 接続の時間切れでは_届いていないので間引きの印を消して送り直す(): void
+    {
+        $request = new \GuzzleHttp\Psr7\Request('POST', 'https://api.chatwork.com/v2/rooms/12345/messages');
+        $this->transport->throw = new \GuzzleHttp\Exception\ConnectTimeoutException('cURL error 28: Connection timed out', $request);
+        $e = $this->failWith(self::SECRET);
+        $this->reporter()->report($e);
+
+        $this->transport->throw = null;
+        $this->reporter()->report($e);
+
+        $this->assertCount(1, $this->transport->sent);
+    }
+
+    #[Test]
     public function 形の分からない原因の生の文言は_原因の行にも原因の文言の行にも出さない(): void
     {
         $cause = new \DomainException('{"name":"probe-person","address":"probe-address","note":"probe-json-value"}');
